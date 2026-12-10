@@ -11,7 +11,7 @@ URLS = (
 )
 FIELDS = "f2,f3,f4,f5,f6,f7,f8,f9,f10,f12,f14,f15,f16,f17,f18,f20,f21"
 HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://quote.eastmoney.com/"}
-PAGE_SIZE = 500
+PAGE_SIZE = 200
 # This is the current Eastmoney沪深A股 universe filter. It is not a claim of
 # complete coverage of every exchange (notably Beijing Stock Exchange).
 MARKET_FILTER = "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"
@@ -26,17 +26,21 @@ def request_page(page):
     }
     errors = []
     for host in URLS:
-        for attempt in range(2):
+        for attempt in range(4):
             try:
-                response = requests.get(host, params=params, headers=HEADERS, timeout=20)
+                response = requests.get(host, params=params, headers=HEADERS, timeout=25)
                 response.raise_for_status()
                 payload = response.json()
                 if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
                     raise RuntimeError("返回结构异常或 data 为空")
+                data = payload.get("data") or {}
+                if not isinstance(data.get("diff"), list):
+                    raise RuntimeError("行情分页缺少 diff 列表")
                 return payload
             except Exception as exc:
-                errors.append(f"{host}: {type(exc).__name__}: {exc}")
-                time.sleep(1 + attempt)
+                errors.append(f"{host} 第{attempt + 1}次: {type(exc).__name__}: {exc}")
+                if attempt < 3:
+                    time.sleep(2 ** attempt)
     raise RuntimeError("东方财富行情主备地址均失败；" + " | ".join(errors))
 
 
@@ -58,9 +62,9 @@ def fetch_market():
         if not expected_total and len(batch) < PAGE_SIZE:
             break
         page += 1
-        if page > 30:
+        if page > 60:
             raise RuntimeError("分页超过安全上限，停止扫描以避免异常循环")
-        time.sleep(0.25)
+        time.sleep(0.8)
 
     if not rows:
         raise RuntimeError("行情接口未返回股票数据")
