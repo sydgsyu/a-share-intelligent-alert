@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "scanner.py"
+      - "scripts/**"
       - "requirements.txt"
       - ".github/workflows/market-scan.yml"
   schedule:
@@ -14,6 +15,7 @@ permissions:
   contents: write
 jobs:
   probe-eastmoney:
+    continue-on-error: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/setup-python@v5
@@ -49,6 +51,17 @@ jobs:
               raise RuntimeError("Volume-ratio field f10 exists but has no populated values")
           print(f"PASS: rows={len(rows)}; required_fields=present; populated_volume_ratio={populated}")
           PY
+  probe-tencent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install probe dependencies
+        run: python -m pip install requests
+      - name: Probe Tencent batch quotes against the Sina HS-A list
+        run: python scripts/probe_tencent_quotes.py
   scan:
     runs-on: ubuntu-latest
     steps:
