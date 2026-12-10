@@ -13,6 +13,40 @@ on:
 permissions:
   contents: write
 jobs:
+  probe-eastmoney:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Probe Eastmoney full-market list and volume ratio
+        run: |
+          python - <<'PY'
+          import requests
+          url = "https://push2.eastmoney.com/api/qt/clist/get"
+          params = {
+              "pn": 1, "pz": 5, "po": 1, "np": 1, "fltt": 2, "invt": 2,
+              "fid": "f3",
+              "fs": "m:1+t:2,m:1+t:23,m:0+t:6,m:0+t:80",
+              "fields": "f12,f14,f2,f3,f4,f5,f6,f7,f8,f9,f10,f15,f16,f17,f18"
+          }
+          r = requests.get(url, params=params,
+                           headers={"User-Agent":"Mozilla/5.0","Referer":"https://quote.eastmoney.com/"},
+                           timeout=20)
+          r.raise_for_status()
+          payload = r.json()
+          rows = (payload.get("data") or {}).get("diff") or []
+          if not rows:
+              raise RuntimeError("Eastmoney full-market list returned no rows")
+          required = {"f12", "f14", "f2", "f3", "f6", "f8", "f10"}
+          missing = required - set(rows[0])
+          if missing:
+              raise RuntimeError("Missing fields: " + ",".join(sorted(missing)))
+          populated = sum(row.get("f10") not in (None, "", "-") for row in rows)
+          if populated == 0:
+              raise RuntimeError("Volume-ratio field f10 exists but has no populated values")
+          print(f"PASS: rows={len(rows)}; required_fields=present; populated_volume_ratio={populated}")
+          PY
   scan:
     runs-on: ubuntu-latest
     steps:
