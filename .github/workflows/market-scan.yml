@@ -9,7 +9,6 @@ on:
       - ".github/workflows/market-scan.yml"
   schedule:
     # Weekdays, every 5 minutes; UTC 01:00-07:55 roughly covers China market hours.
-    # Scanner includes bounded retries and an alternate quote host.
     - cron: "*/5 1-7 * * 1-5"
 permissions:
   contents: write
@@ -32,7 +31,7 @@ jobs:
               "Tencent": ("https://qt.gtimg.cn/q=sh000001,sz399001,sh600519,sz000001", {"User-Agent":"Mozilla/5.0"}),
               "Sina": ("https://hq.sinajs.cn/list=sh000001,sz399001,sh600519,sz000001", {"User-Agent":"Mozilla/5.0","Referer":"https://finance.sina.com.cn/"}),
               "THS": ("https://d.10jqka.com.cn/v2/realhead/hs_600519/last.js", {"User-Agent":"Mozilla/5.0","Referer":"https://quote.10jqka.com.cn/"}),
-              "Eastmoney": ("https://push2.eastmoney.com/api/qt/stock/get?secid=1.600519&fields=f43,f57,f58", {"User-Agent":"Mozilla/5.0","Referer":"https://quote.eastmoney.com/"})
+              "Eastmoney-single": ("https://push2.eastmoney.com/api/qt/stock/get?secid=1.600519&fields=f43,f57,f58", {"User-Agent":"Mozilla/5.0","Referer":"https://quote.eastmoney.com/"})
           }
           for name, (url, headers) in tests.items():
               try:
@@ -40,6 +39,37 @@ jobs:
                   print(f"{name}: HTTP {r.status_code}; bytes={len(r.content)}; preview={r.text[:180]!r}")
               except Exception as e:
                   print(f"{name}: ERROR {type(e).__name__}: {e}")
+
+          # Critical validation: a single-stock quote returning HTTP 200 does not
+          # prove that a full-market list or volume-ratio field is available.
+          list_url = "https://push2.eastmoney.com/api/qt/clist/get"
+          params = {
+              "pn": 1, "pz": 5, "po": 1, "np": 1, "fltt": 2, "invt": 2,
+              "fid": "f3",
+              "fs": "m:1+t:2,m:1+t:23,m:0+t:6,m:0+t:80",
+              "fields": "f12,f14,f2,f3,f4,f5,f6,f7,f8,f9,f10,f15,f16,f17,f18"
+          }
+          try:
+              r = requests.get(list_url, params=params,
+                               headers={"User-Agent":"Mozilla/5.0","Referer":"https://quote.eastmoney.com/"},
+                               timeout=20)
+              r.raise_for_status()
+              payload = r.json()
+              data = (payload.get("data") or {}).get("diff") or []
+              if not data:
+                  raise RuntimeError(f"empty list payload: {str(payload)[:300]}")
+              required = {"f12", "f14", "f2", "f3", "f6", "f8", "f10"}
+              present = set(data[0])
+              print("Eastmoney-full-market: HTTP", r.status_code,
+                    "rows=", len(data), "fields=", sorted(present),
+                    "volume_ratio_field_f10=", "f10" in present,
+                    "sample=", data[0])
+              missing = required - present
+              if missing:
+                  raise RuntimeError("missing expected fields: " + ",".join(sorted(missing)))
+          except Exception as e:
+              print(f"Eastmoney-full-market: FAILED {type(e).__name__}: {e}")
+              raise
           PY
       - name: Scan market
         run: python scanner.py
