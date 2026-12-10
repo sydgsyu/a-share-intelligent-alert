@@ -53,7 +53,9 @@ def fetch_market():
         if not batch:
             break
         rows.extend(batch)
-        if len(rows) >= expected_total or len(batch) < PAGE_SIZE:
+        if expected_total and len(rows) >= expected_total:
+            break
+        if not expected_total and len(batch) < PAGE_SIZE:
             break
         page += 1
         if page > 30:
