@@ -1,0 +1,50 @@
+from pathlib import Path
+from html import escape
+import pandas as pd
+
+DATA = Path("data/latest.csv")
+OUT = Path("docs/index.html")
+
+def main():
+    if not DATA.exists():
+        raise SystemExit("data/latest.csv 不存在，无法生成看板")
+    df = pd.read_csv(DATA).fillna("")
+    counts = df.get("信号", pd.Series(dtype=str)).value_counts().to_dict()
+    cols = [c for c in ["代码","名称","最新价","涨跌幅%","成交额","量比","换手率%","振幅%","信号依据","信号"] if c in df.columns]
+    def table(frame):
+        if frame.empty:
+            return "<p class='empty'>暂无符合条件的记录</p>"
+        headers = "".join(f"<th>{escape(str(c))}</th>" for c in cols)
+        rows = []
+        for _, row in frame[cols].head(300).iterrows():
+            cells = "".join(f"<td>{escape(str(row[c]))}</td>" for c in cols)
+            rows.append(f"<tr>{cells}</tr>")
+        return f"<div class='table-wrap'><table><thead><tr>{headers}</tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
+    opportunity = df[df.get("信号", "") == "机会关注"]
+    risk = df[df.get("信号", "") == "风险关注"]
+    watch = df[df.get("信号", "") == "普通观察"]
+    scanned = len(df)
+    source = str(df["数据来源"].iloc[0]) if scanned and "数据来源" in df else "未知"
+    stamp = str(df["扫描时间(UTC)"].iloc[0]) if scanned and "扫描时间(UTC)" in df else "未知"
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    html = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A股智能预警看板</title><style>
+:root{{color-scheme:light dark}}body{{font:15px system-ui,-apple-system,sans-serif;margin:0;padding:18px;background:Canvas;color:CanvasText}}
+main{{max-width:1200px;margin:auto}}h1{{font-size:24px}}.sub{{color:GrayText}}.cards{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0}}
+.card{{background:color-mix(in srgb,CanvasText 7%,Canvas);border-radius:12px;padding:14px}}.num{{font-size:26px;font-weight:700}}
+nav{{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}}button{{padding:10px 14px;border:1px solid GrayText;border-radius:9px;background:transparent;color:inherit}}
+section{{display:none}}section.active{{display:block}}.table-wrap{{overflow:auto}}table{{border-collapse:collapse;width:100%;font-size:13px}}th,td{{padding:9px;border-bottom:1px solid GrayText;text-align:left;white-space:nowrap}}th{{position:sticky;top:0;background:Canvas}}
+.warning{{padding:12px;border:1px solid #b7791f;border-radius:10px;margin:14px 0}}.empty{{color:GrayText}}@media(max-width:650px){{.cards{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}
+</style><main><h1>📈 A股智能预警看板</h1><p class="sub">免费测试版｜非交易所直连行情｜不自动下单</p>
+<div class="cards"><div class="card">扫描股票<div class="num">{scanned:,}</div></div><div class="card">机会关注<div class="num">{len(opportunity):,}</div></div><div class="card">风险关注<div class="num">{len(risk):,}</div></div><div class="card">普通观察<div class="num">{len(watch):,}</div></div></div>
+<p class="sub">数据来源：{escape(source)}<br>扫描时间（UTC）：{escape(stamp)}</p>
+<div class="warning">数据质量提示：当前扫描入口仍为新浪沪深A股列表；北交所覆盖尚未完成，量比缺失时机会信号保持关闭。腾讯测试仅验证行情字段覆盖，不能替代全市场及量比验收。</div>
+<nav><button onclick="show('risk')">⚠️ 风险关注</button><button onclick="show('op')">⭐ 机会关注</button><button onclick="show('watch')">👀 普通观察</button><button onclick="show('all')">🌐 全部扫描</button></nav>
+<section id="risk" class="active"><h2>风险关注</h2>{table(risk)}</section><section id="op"><h2>机会关注</h2>{table(opportunity)}</section><section id="watch"><h2>普通观察</h2>{table(watch)}</section><section id="all"><h2>全量结果（最多展示300条）</h2>{table(df)}</section>
+<p class="sub">自动生成页面；如数据未更新，请查看 GitHub Actions 最近一次扫描状态。</p></main>
+<script>function show(id){{document.querySelectorAll('section').forEach(x=>x.classList.toggle('active',x.id===id));}}</script></html>"""
+    OUT.write_text(html, encoding="utf-8")
+    print(f"Dashboard generated: {OUT}; rows={scanned}")
+
+if __name__ == "__main__":
+    main()
