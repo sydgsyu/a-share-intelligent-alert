@@ -9,6 +9,7 @@ on:
       - ".github/workflows/market-scan.yml"
   schedule:
     # Weekdays, every 5 minutes; UTC 01:00-07:55 roughly covers China market hours.
+    # Scanner includes bounded retries and an alternate quote host.
     - cron: "*/5 1-7 * * 1-5"
 permissions:
   contents: write
