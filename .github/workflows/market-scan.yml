@@ -49,7 +49,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/latest.csv docs/index.html data/ntfy_sent.json
+          git add data/latest.csv docs/index.html
+          if [ -f data/ntfy_sent.json ]; then git add data/ntfy_sent.json; fi
           git diff --cached --quiet || git commit -m "chore: update latest market scan"
           git push
 
