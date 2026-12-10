@@ -19,6 +19,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install probe dependencies
+        run: python -m pip install requests
       - name: Probe Eastmoney full-market list and volume ratio
         run: |
           python - <<'PY'
