@@ -1,6 +1,12 @@
 name: A-share market scan
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scanner.py"
+      - "requirements.txt"
+      - ".github/workflows/market-scan.yml"
   schedule:
     # Weekdays, every 5 minutes; UTC 01:00-07:55 roughly covers China market hours.
     - cron: "*/5 1-7 * * 1-5"
