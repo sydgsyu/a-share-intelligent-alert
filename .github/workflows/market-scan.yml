@@ -23,6 +23,24 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Probe free quote sources
+        continue-on-error: true
+        run: |
+          python - <<'PY'
+          import requests
+          tests = {
+              "Tencent": ("https://qt.gtimg.cn/q=sh000001,sz399001,sh600519,sz000001", {"User-Agent":"Mozilla/5.0"}),
+              "Sina": ("https://hq.sinajs.cn/list=sh000001,sz399001,sh600519,sz000001", {"User-Agent":"Mozilla/5.0","Referer":"https://finance.sina.com.cn/"}),
+              "THS": ("https://d.10jqka.com.cn/v2/realhead/hs_600519/last.js", {"User-Agent":"Mozilla/5.0","Referer":"https://quote.10jqka.com.cn/"}),
+              "Eastmoney": ("https://push2.eastmoney.com/api/qt/stock/get?secid=1.600519&fields=f43,f57,f58", {"User-Agent":"Mozilla/5.0","Referer":"https://quote.eastmoney.com/"})
+          }
+          for name, (url, headers) in tests.items():
+              try:
+                  r = requests.get(url, headers=headers, timeout=15)
+                  print(f"{name}: HTTP {r.status_code}; bytes={len(r.content)}; preview={r.text[:180]!r}")
+              except Exception as e:
+                  print(f"{name}: ERROR {type(e).__name__}: {e}")
+          PY
       - name: Scan market
         run: python scanner.py
       - name: Commit latest scan
