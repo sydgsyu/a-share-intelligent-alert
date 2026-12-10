@@ -48,7 +48,7 @@ def main():
         response.raise_for_status()
         body = response.text
         returned = {}
-        for symbol, payload in re.findall(r'v_(sh|sz)(\d{6})="([^"]*)"', body):
+        for market, symbol, payload in re.findall(r'v_(sh|sz)(\d{6})="([^"]*)"', body):
             fields = payload.split("~")
             if len(fields) > 6 and fields[2].isdigit() and fields[3] not in ("", "0", "0.00"):
                 returned[fields[2]] = fields
