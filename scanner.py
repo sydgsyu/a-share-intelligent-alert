@@ -18,9 +18,26 @@ def fetch_market():
             "fs": "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23",
             "fields": FIELDS,
         }
-        response = requests.get(URL, params=params, headers=HEADERS, timeout=25)
-        response.raise_for_status()
-        payload = response.json()
+        payload = None
+        last_error = None
+        # Retry the primary host, then try Eastmoney's alternate quote host.
+        for host in (URL, "https://push2his.eastmoney.com/api/qt/clist/get"):
+            for attempt in range(3):
+                try:
+                    response = requests.get(host, params=params, headers=HEADERS, timeout=20)
+                    response.raise_for_status()
+                    candidate = response.json()
+                    if not isinstance(candidate, dict) or "data" not in candidate:
+                        raise RuntimeError("行情接口返回格式异常")
+                    payload = candidate
+                    break
+                except Exception as exc:
+                    last_error = exc
+                    time.sleep(1.5 * (attempt + 1))
+            if payload is not None:
+                break
+        if payload is None:
+            raise RuntimeError(f"行情接口主备地址均失败：{last_error}")
         data = (payload.get("data") or {}).get("diff") or []
         if not data:
             break
