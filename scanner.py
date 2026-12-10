@@ -1,3 +1,4 @@
+import json
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -5,91 +6,95 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-URLS = (
-    "https://push2.eastmoney.com/api/qt/clist/get",
-    "https://push2his.eastmoney.com/api/qt/clist/get",
+SINA_URL = (
+    "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/"
+    "Market_Center.getHQNodeData"
 )
-FIELDS = "f2,f3,f4,f5,f6,f7,f8,f9,f10,f12,f14,f15,f16,f17,f18,f20,f21"
-HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://quote.eastmoney.com/"}
-PAGE_SIZE = 200
-# This is the current Eastmoney沪深A股 universe filter. It is not a claim of
-# complete coverage of every exchange (notably Beijing Stock Exchange).
-MARKET_FILTER = "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    "Referer": "https://vip.stock.finance.sina.com.cn/mkt/",
+}
+PAGE_SIZE = 100
+MAX_PAGES = 100
 
 
-def request_page(page):
+def request_sina_page(page):
     params = {
-        "pn": page, "pz": PAGE_SIZE, "po": 1, "np": 1,
-        "ut": "bd1d9ddb04089700cf9c27f6f7426281",
-        "fltt": 2, "invt": 2, "fid": "f3",
-        "fs": MARKET_FILTER, "fields": FIELDS,
+        "page": page, "num": PAGE_SIZE, "sort": "symbol", "asc": 1,
+        "node": "hs_a", "symbol": "", "_s_r_a": "page",
     }
     errors = []
-    for host in URLS:
-        for attempt in range(4):
-            try:
-                response = requests.get(host, params=params, headers=HEADERS, timeout=25)
-                response.raise_for_status()
-                payload = response.json()
-                if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
-                    raise RuntimeError("返回结构异常或 data 为空")
-                data = payload.get("data") or {}
-                if not isinstance(data.get("diff"), list):
-                    raise RuntimeError("行情分页缺少 diff 列表")
-                return payload
-            except Exception as exc:
-                errors.append(f"{host} 第{attempt + 1}次: {type(exc).__name__}: {exc}")
-                if attempt < 3:
-                    time.sleep(2 ** attempt)
-    raise RuntimeError("东方财富行情主备地址均失败；" + " | ".join(errors))
+    for attempt in range(4):
+        try:
+            response = requests.get(SINA_URL, params=params, headers=HEADERS, timeout=20)
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, list):
+                raise RuntimeError(f"新浪返回类型异常：{type(payload).__name__}")
+            return payload
+        except Exception as exc:
+            errors.append(f"第{attempt + 1}次 {type(exc).__name__}: {exc}")
+            if attempt < 3:
+                time.sleep(2 ** attempt)
+    raise RuntimeError("新浪全市场行情列表连续请求失败；" + " | ".join(errors))
 
 
 def fetch_market():
     rows = []
-    expected_total = None
-    page = 1
-    while True:
-        payload = request_page(page)
-        data = payload.get("data") or {}
-        batch = data.get("diff") or []
-        if expected_total is None:
-            expected_total = int(data.get("total") or 0)
+    for page in range(1, MAX_PAGES + 1):
+        batch = request_sina_page(page)
         if not batch:
             break
         rows.extend(batch)
-        if expected_total and len(rows) >= expected_total:
+        if len(batch) < PAGE_SIZE:
             break
-        if not expected_total and len(batch) < PAGE_SIZE:
-            break
-        page += 1
-        if page > 60:
-            raise RuntimeError("分页超过安全上限，停止扫描以避免异常循环")
-        time.sleep(0.8)
+        time.sleep(0.6)
+    else:
+        raise RuntimeError("新浪分页达到安全上限，停止扫描")
 
     if not rows:
-        raise RuntimeError("行情接口未返回股票数据")
-    df = pd.DataFrame(rows).rename(columns={
-        "f12": "代码", "f14": "名称", "f2": "最新价", "f3": "涨跌幅%",
-        "f4": "涨跌额", "f5": "成交量", "f6": "成交额", "f7": "振幅%",
-        "f8": "换手率%", "f9": "市盈率", "f10": "量比", "f15": "最高",
-        "f16": "最低", "f17": "今开", "f18": "昨收", "f20": "总市值", "f21": "流通市值"
+        raise RuntimeError("新浪行情列表未返回股票数据")
+
+    df = pd.DataFrame(rows)
+    required = {"code", "name", "trade", "changepercent", "amount", "high", "low", "open", "settlement"}
+    missing = required - set(df.columns)
+    if missing:
+        raise RuntimeError("新浪行情字段缺失：" + ",".join(sorted(missing)))
+
+    df = df.rename(columns={
+        "code": "代码", "name": "名称", "trade": "最新价",
+        "changepercent": "涨跌幅%", "pricechange": "涨跌额",
+        "volume": "成交量", "amount": "成交额", "high": "最高",
+        "low": "最低", "open": "今开", "settlement": "昨收",
+        "turnoverratio": "换手率%", "per": "市盈率",
+        "mktcap": "总市值", "nmc": "流通市值",
     })
-    numeric = ["最新价", "涨跌幅%", "涨跌额", "成交量", "成交额", "振幅%", "换手率%",
-               "市盈率", "量比", "最高", "最低", "今开", "昨收", "总市值", "流通市值"]
+    numeric = ["最新价", "涨跌幅%", "涨跌额", "成交量", "成交额",
+               "最高", "最低", "今开", "昨收", "换手率%", "市盈率",
+               "总市值", "流通市值"]
     for col in numeric:
         if col in df.columns:
             df[col] = pd.to_numeric(df[col], errors="coerce")
+        else:
+            df[col] = float("nan")
 
-    # 沪深A股代码范围；排除ST及退市整理类名称。
+    # 新浪列表未提供量比；保留为空，绝不伪造量比或据此触发机会信号。
+    df["量比"] = float("nan")
+    prev = df["昨收"].replace(0, pd.NA)
+    df["振幅%"] = (df["最高"] - df["最低"]) / prev * 100
+    df["振幅%"] = pd.to_numeric(df["振幅%"], errors="coerce")
+
     code_mask = df["代码"].astype(str).str.match(
         r"^(000|001|002|003|300|301|600|601|603|605|688|689)"
     )
     name_mask = ~df["名称"].astype(str).str.contains(r"ST|退", case=False, na=False)
     df = df[code_mask & name_mask].drop_duplicates(subset=["代码"]).reset_index(drop=True)
     if len(df) < 800:
-        raise RuntimeError(f"有效沪深A股样本仅 {len(df)} 只，低于保护阈值；本次结果不写入，避免用不完整数据覆盖旧结果")
-    df.attrs["provider"] = "东方财富公开行情（主备域名）"
-    df.attrs["provider_total"] = expected_total
+        raise RuntimeError(
+            f"有效沪深A股样本仅 {len(df)} 只，低于保护阈值；不写入不完整结果"
+        )
+    df.attrs["provider"] = "新浪财经沪深A股行情列表"
     return df
 
 
@@ -97,23 +102,22 @@ def classify(df):
     df = df.copy()
     change = df["涨跌幅%"].fillna(0)
     amount = df["成交额"].fillna(0)
-    volume_ratio = df["量比"].fillna(0)
+    volume_ratio = df["量比"]
     turnover = df["换手率%"].fillna(0)
     amplitude = df["振幅%"].fillna(0)
     open_price = df["今开"].replace(0, pd.NA)
     latest = df["最新价"]
     intraday_vs_open = (latest / open_price - 1) * 100
 
-    # 机会条件偏向有成交、有量能且不过度追高；不是买入信号。
+    # 当前新浪全市场列表不含量比，故机会信号暂不启用，避免把缺失数据当作确认。
     opportunity = (
         change.between(2.0, 6.5) &
         (amount >= 200_000_000) &
-        (volume_ratio >= 1.3) &
+        volume_ratio.notna() & (volume_ratio >= 1.3) &
         turnover.between(1.0, 15.0) &
         (amplitude <= 8.0)
     )
 
-    # 风险信号采用多条件并集；任何一项触发即进入风险关注。
     risk_drop = change <= -3.0
     risk_volatile_fall = (amplitude >= 8.0) & (change <= -1.5)
     risk_intraday_break = (intraday_vs_open <= -2.5) & (change < 0)
@@ -122,8 +126,7 @@ def classify(df):
 
     df["信号"] = "普通观察"
     df.loc[opportunity, "信号"] = "机会关注"
-    df.loc[risk, "信号"] = "风险关注"  # 风险优先级高于机会
-
+    df.loc[risk, "信号"] = "风险关注"
     reasons = []
     for idx in df.index:
         if bool(risk.loc[idx]):
@@ -136,10 +139,10 @@ def classify(df):
         elif bool(opportunity.loc[idx]):
             reasons.append("涨幅、成交额、量比、换手率及振幅符合初筛条件")
         else:
-            reasons.append("")
+            reasons.append("量比字段暂缺，机会信号不启用" if pd.isna(volume_ratio.loc[idx]) else "")
     df["信号依据"] = reasons
     df["扫描时间(UTC)"] = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    df["数据来源"] = "东方财富公开行情"
+    df["数据来源"] = "新浪财经公开沪深A股列表（非交易所直连）"
     return df.sort_values(["信号", "成交额"], ascending=[True, False])
 
 
@@ -152,7 +155,7 @@ def main():
         f"扫描 {len(result)} 只沪深A股；机会 {sum(result['信号'] == '机会关注')}；"
         f"风险 {sum(result['信号'] == '风险关注')}；观察 {sum(result['信号'] == '普通观察')}"
     )
-    print(f"数据来源：{result['数据来源'].iloc[0]}；风险识别：4项条件并集，风险优先")
+    print("数据来源：新浪财经；量比暂缺，机会信号保持关闭，避免误报。")
 
 
 if __name__ == "__main__":
