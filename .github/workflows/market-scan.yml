@@ -13,6 +13,8 @@ on:
     - cron: "*/5 1-7 * * 1-5"
 permissions:
   contents: write
+  pages: write
+  id-token: write
 jobs:
   probe-tencent:
     runs-on: ubuntu-latest
@@ -36,10 +38,33 @@ jobs:
         run: pip install -r requirements.txt
       - name: Scan market
         run: python scanner.py
-      - name: Commit latest scan
+      - name: Build static dashboard
+        run: python scripts/build_dashboard.py
+      - name: Send optional ntfy alerts
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
+        run: python scripts/send_ntfy_alerts.py
+      - name: Commit scan, dashboard and notification state
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/latest.csv
+          git add data/latest.csv docs/index.html data/ntfy_sent.json
           git diff --cached --quiet || git commit -m "chore: update latest market scan"
           git push
+
+
+  deploy-pages:
+    needs: scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload dashboard
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - name: Deploy dashboard
+        id: deployment
+        uses: actions/deploy-pages@v4
