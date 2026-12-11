@@ -1,11 +1,27 @@
 import json
 import os
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
-import requests
+
 import pandas as pd
+import requests
 
 DATA = Path("data/latest.csv")
 STATE = Path("data/ntfy_sent.json")
+MAX_ITEMS_PER_DIGEST = 8
+
+def risk_level(change):
+    try:
+        value = float(change)
+    except (TypeError, ValueError):
+        return "风险待核实"
+    if value <= -7:
+        return "高风险"
+    if value <= -5:
+        return "较高风险"
+    if value <= -3:
+        return "中风险"
+    return "观察风险"
 
 def main():
     topic = os.getenv("NTFY_TOPIC", "").strip()
@@ -13,35 +29,90 @@ def main():
         print("NTFY_TOPIC 未配置；跳过手机推送（不会影响扫描）")
         return
     if not DATA.exists():
-        raise SystemExit("扫描结果不存在")
+        raise SystemExit("扫描结果不存在，拒绝发送空预警")
+
     df = pd.read_csv(DATA).fillna("")
+    required = {"代码", "名称", "信号", "涨跌幅%", "信号依据"}
+    missing = required - set(df.columns)
+    if missing:
+        raise SystemExit("扫描结果缺少字段：" + ",".join(sorted(missing)))
+
+    now = datetime.now(timezone.utc)
+    day_key = now.strftime("%Y-%m-%d")
     sent = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
-    alerts = df[df["信号"].isin(["机会关注", "风险关注"])]
-    new_alerts = []
-    for _, row in alerts.iterrows():
-        key = "|".join([str(row.get("代码", "")), str(row.get("信号", "")), str(row.get("信号依据", ""))])
-        if key not in sent:
-            new_alerts.append(row)
-            sent[key] = True
-    if not new_alerts:
-        print("没有新的机会/风险信号，不发送重复通知")
-    else:
-        server = (os.getenv("NTFY_SERVER") or "https://ntfy.sh").strip().rstrip("/")
-        if not server.startswith(("https://", "http://")):
-            raise SystemExit("NTFY_SERVER 必须是完整的 http(s) 地址")
-        title = "A股预警：新增机会/风险信号"
-        lines = []
-        for row in new_alerts[:20]:
-            lines.append(f"{row.get('信号')}｜{row.get('代码')} {row.get('名称')}｜涨跌幅 {row.get('涨跌幅%')}%｜{row.get('信号依据')}")
-        body = "\n".join(lines)
+    # Keep only the last 7 days to prevent the deduplication state growing forever.
+    sent = {k: v for k, v in sent.items() if v >= (now - timedelta(days=7)).strftime("%Y-%m-%d")}
+
+    alerts = df[df["信号"].isin(["机会关注", "风险关注"])].copy()
+    if alerts.empty:
+        print("本轮没有符合推送条件的机会或风险信号")
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(json.dumps(sent, ensure_ascii=False, indent=2), encoding="utf-8")
+        return
+
+    alerts["涨跌幅数值"] = pd.to_numeric(alerts["涨跌幅%"], errors="coerce")
+    alerts["事件键"] = alerts.apply(
+        lambda r: f"{day_key}|{r['代码']}|{r['信号']}|{r['信号依据']}", axis=1
+    )
+    new_alerts = alerts[~alerts["事件键"].isin(sent)].copy()
+    if new_alerts.empty:
+        print("本轮没有新的信号；已按股票、信号类型和日期去重")
+        return
+
+    server = (os.getenv("NTFY_SERVER") or "https://ntfy.sh").strip().rstrip("/")
+    if not server.startswith(("https://", "http://")):
+        raise SystemExit("NTFY_SERVER 必须是完整的 http(s) 地址")
+
+    # Separate opportunity and risk digests; do not mix different signal classes.
+    for signal, group in new_alerts.groupby("信号", sort=False):
+        if signal == "风险关注":
+            group = group.sort_values("涨跌幅数值", ascending=True, na_position="last")
+            title = f"⚠️ A股风险预警｜新增{len(group)}只"
+            tag = "warning"
+            rows = []
+            for _, row in group.head(MAX_ITEMS_PER_DIGEST).iterrows():
+                level = risk_level(row["涨跌幅数值"])
+                rows.append(
+                    f"{level}｜{row['代码']} {row['名称']}｜跌幅 {row['涨跌幅数值']:.2f}%\n"
+                    f"触发：{row['信号依据']}"
+                )
+        else:
+            group = group.sort_values("涨跌幅数值", ascending=False, na_position="last")
+            title = f"⭐ A股机会观察｜新增{len(group)}只"
+            tag = "chart_with_upwards_trend"
+            rows = [
+                f"{row['代码']} {row['名称']}｜涨幅 {row['涨跌幅数值']:.2f}%\n"
+                f"触发：{row['信号依据']}"
+                for _, row in group.head(MAX_ITEMS_PER_DIGEST).iterrows()
+            ]
+
+        omitted = len(group) - min(len(group), MAX_ITEMS_PER_DIGEST)
+        timestamp = now.strftime("%Y-%m-%d %H:%M UTC")
+        body = (
+            f"扫描时间：{timestamp}\n"
+            f"本类新增信号：{len(group)}只；以下按优先级展示最多{MAX_ITEMS_PER_DIGEST}只。\n\n"
+            + "\n\n".join(rows)
+        )
+        if omitted > 0:
+            body += f"\n\n另有{omitted}只，请打开看板查看完整名单。"
+        body += "\n\n说明：这是规则筛选提醒，不构成买卖建议；请结合实时行情复核。"
+
         response = requests.post(
             f"{server}/{topic}",
             data=body.encode("utf-8"),
-            headers={"Title": title.encode("utf-8"), "Priority": "high"},
+            headers={
+                "Title": title.encode("utf-8"),
+                "Priority": "high" if signal == "风险关注" else "default",
+                "Tags": tag,
+            },
             timeout=20,
         )
         response.raise_for_status()
-        print(f"ntfy sent: {min(len(new_alerts), 20)} alerts")
+        print(f"ntfy sent: {signal}, {len(group)} new, shown={min(len(group), MAX_ITEMS_PER_DIGEST)}")
+        # Mark only after the server confirms acceptance.
+        for key in group["事件键"]:
+            sent[key] = day_key
+
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(sent, ensure_ascii=False, indent=2), encoding="utf-8")
 
