@@ -80,6 +80,7 @@ def main():
                 level = str(row.get("风险等级") or risk_level(row["涨跌幅数值"]))
                 rows.append(
                     f"{level}｜{row['代码']} {row['名称']}｜跌幅 {row['涨跌幅数值']:.2f}%\n"
+                    f"风险分：{row.get('平衡风险分', '')}｜数据覆盖：{row.get('风险数据覆盖率%', '')}%\n"
                     f"触发：{row['信号依据']}"
                 )
         else:
@@ -88,6 +89,7 @@ def main():
             tag = "chart_with_upwards_trend"
             rows = [
                 f"{row['代码']} {row['名称']}｜涨幅 {row['涨跌幅数值']:.2f}%\n"
+                f"机会分：{row.get('平衡机会分', '')}｜覆盖率：{row.get('机会数据覆盖率%', '')}%｜等级：{row.get('机会等级', '')}\n"
                 f"触发：{row['信号依据']}"
                 for _, row in group.head(MAX_ITEMS_PER_DIGEST).iterrows()
             ]
