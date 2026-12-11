@@ -5,68 +5,97 @@ from pathlib import Path
 import pandas as pd
 
 LATEST = Path("data/latest.csv")
-HISTORY = Path("data/daily_signal_history.csv")
+SIGNALS = Path("data/daily_signal_history.csv")
+PRICES = Path("data/daily_market_prices.csv")
 REPORT = Path("data/strategy_review.csv")
 
 def main():
     if not LATEST.exists():
         raise SystemExit("data/latest.csv 不存在")
     now = datetime.now(timezone.utc)
-    # Snapshot only after 15:10 China time (07:10 UTC); do not mistake intraday prices for closes.
-    if os.getenv("FORCE_REVIEW_SNAPSHOT") != "1" and now.hour < 7 or (
-        os.getenv("FORCE_REVIEW_SNAPSHOT") != "1" and now.hour == 7 and now.minute < 10
-    ):
-        print("尚未到北京时间15:10，跳过日终策略复盘快照")
+    force = os.getenv("FORCE_REVIEW_SNAPSHOT") == "1"
+    if not force and (now.hour < 7 or (now.hour == 7 and now.minute < 10)):
+        print("尚未到北京时间15:10，跳过日终复盘快照")
         return
-    df = pd.read_csv(LATEST).fillna("")
+
+    market = pd.read_csv(LATEST).fillna("")
     required = {"代码", "名称", "最新价", "信号", "信号依据"}
-    missing = required - set(df.columns)
+    missing = required - set(market.columns)
     if missing:
         raise SystemExit("行情文件缺少复盘字段：" + ",".join(sorted(missing)))
-    df["最新价"] = pd.to_numeric(df["最新价"], errors="coerce")
-    df = df.dropna(subset=["最新价"])
-    df = df[df["信号"].isin(["机会关注", "风险关注"])]
+    market["最新价"] = pd.to_numeric(market["最新价"], errors="coerce")
+    market = market.dropna(subset=["最新价"])
     day = now.strftime("%Y-%m-%d")
-    if HISTORY.exists():
-        hist = pd.read_csv(HISTORY).fillna("")
-    else:
-        hist = pd.DataFrame(columns=["日期", "代码", "名称", "信号", "信号依据", "信号日价格"])
-    if not df.empty:
-        snap = df[["代码", "名称", "信号", "信号依据", "最新价"]].copy()
-        snap["日期"] = day
-        snap = snap.rename(columns={"最新价": "信号日价格"})
-        hist = hist[hist["日期"].astype(str) != day]
-        hist = pd.concat([hist, snap[hist.columns]], ignore_index=True)
-        HISTORY.parent.mkdir(parents=True, exist_ok=True)
-        hist.to_csv(HISTORY, index=False, encoding="utf-8-sig")
-        print(f"日终信号快照：{day}，{len(snap)}条")
-    else:
-        print(f"{day}无机会/风险信号，仍继续更新历史表现")
-    # Evaluate each signal after 1/3/5 subsequent recorded trading-day snapshots.
-    all_prices = pd.read_csv(LATEST).copy()
-    current = pd.to_numeric(all_prices.set_index("代码")["最新价"], errors="coerce").to_dict()
-    dates = sorted(hist["日期"].astype(str).unique()) if not hist.empty else []
+
+    # Persist one market-wide price snapshot per trading date.
+    prices = pd.read_csv(PRICES).fillna("") if PRICES.exists() else pd.DataFrame(
+        columns=["日期", "代码", "名称", "收盘参考价"]
+    )
+    prices = prices[prices["日期"].astype(str) != day]
+    daily_prices = market[["代码", "名称", "最新价"]].copy()
+    daily_prices["日期"] = day
+    daily_prices = daily_prices.rename(columns={"最新价": "收盘参考价"})
+    prices = pd.concat([prices, daily_prices[["日期", "代码", "名称", "收盘参考价"]]], ignore_index=True)
+    PRICES.parent.mkdir(parents=True, exist_ok=True)
+    prices.to_csv(PRICES, index=False, encoding="utf-8-sig")
+
+    # Store opportunity/risk signals from the same end-of-day snapshot.
+    signals = pd.read_csv(SIGNALS).fillna("") if SIGNALS.exists() else pd.DataFrame(
+        columns=["日期", "代码", "名称", "信号", "信号依据", "信号日价格"]
+    )
+    signals = signals[signals["日期"].astype(str) != day]
+    selected = market[market["信号"].isin(["机会关注", "风险关注"])][
+        ["代码", "名称", "信号", "信号依据", "最新价"]
+    ].copy()
+    selected["日期"] = day
+    selected = selected.rename(columns={"最新价": "信号日价格"})
+    signals = pd.concat([signals, selected[signals.columns]], ignore_index=True)
+    signals.to_csv(SIGNALS, index=False, encoding="utf-8-sig")
+
+    # Calculate true 1/3/5 subsequent trading-snapshot returns, not calendar-day estimates.
+    prices["日期"] = prices["日期"].astype(str)
+    dates = sorted(prices["日期"].unique())
+    lookup = prices.set_index(["日期", "代码"])["收盘参考价"].to_dict()
     output = []
-    for _, row in hist.iterrows():
-        later = [x for x in dates if x > str(row["日期"])]
+    for _, signal in signals.iterrows():
+        signal_day = str(signal["日期"])
+        later_days = [d for d in dates if d > signal_day]
+        base = pd.to_numeric(pd.Series([signal["信号日价格"]]), errors="coerce").iloc[0]
+        if pd.isna(base) or base <= 0:
+            continue
         for horizon in (1, 3, 5):
-            if len(later) < horizon:
+            if len(later_days) < horizon:
                 continue
-            # Future quote is sourced from the latest available market scan for that code;
-            # horizon is counted only when a later daily snapshot exists, not calendar days.
-            price = current.get(str(row["代码"]))
-            base = pd.to_numeric(pd.Series([row["信号日价格"]]), errors="coerce").iloc[0]
-            if pd.isna(price) or pd.isna(base) or base <= 0:
+            target_day = later_days[horizon - 1]
+            future = pd.to_numeric(
+                pd.Series([lookup.get((target_day, str(signal["代码"])))]),
+                errors="coerce"
+            ).iloc[0]
+            if pd.isna(future):
                 continue
-            ret = (float(price) / float(base) - 1) * 100
+            ret = (float(future) / float(base) - 1) * 100
             output.append({
-                "信号日期": row["日期"], "代码": row["代码"], "名称": row["名称"],
-                "信号": row["信号"], "观察周期": f"{horizon}个后续交易日已出现",
-                "当前累计涨跌幅%": round(ret, 3),
-                "说明": "当前价相对信号日价格；仅作追踪，尚非严格第N日收益",
+                "信号日期": signal_day,
+                "代码": signal["代码"],
+                "名称": signal["名称"],
+                "信号": signal["信号"],
+                "观察周期": f"{horizon}个交易日",
+                "目标日期": target_day,
+                "信号日价格": round(float(base), 4),
+                "目标日价格": round(float(future), 4),
+                "区间涨跌幅%": round(ret, 3),
+                "说明": "基于日终快照；不含交易成本、滑点及停牌处理优化",
             })
-    pd.DataFrame(output).to_csv(REPORT, index=False, encoding="utf-8-sig")
-    print(f"复盘跟踪记录：{len(output)}条；样本未成熟时不计算胜率。")
+    report = pd.DataFrame(output)
+    if not report.empty:
+        report = report.drop_duplicates(
+            subset=["信号日期", "代码", "信号", "观察周期"], keep="last"
+        )
+    report.to_csv(REPORT, index=False, encoding="utf-8-sig")
+    print(
+        f"日终价格快照：{len(daily_prices)}只；当日信号：{len(selected)}条；"
+        f"有效复盘样本：{len(report)}条。样本不足时不计算胜率。"
+    )
 
 if __name__ == "__main__":
     main()
