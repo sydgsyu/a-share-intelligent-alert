@@ -141,6 +141,28 @@ def classify(df):
         else:
             reasons.append("量比字段暂缺，机会信号不启用" if pd.isna(volume_ratio.loc[idx]) else "")
     df["信号依据"] = reasons
+
+    # Explainable rule strength, not a statistical probability or buy/sell score.
+    risk_score = (
+        risk_drop.astype(int) * 2
+        + risk_volatile_fall.astype(int) * 2
+        + risk_intraday_break.astype(int) * 2
+        + risk_high_turnover_fall.astype(int) * 2
+    )
+    df["风险触发项数"] = (
+        risk_drop.astype(int) + risk_volatile_fall.astype(int)
+        + risk_intraday_break.astype(int) + risk_high_turnover_fall.astype(int)
+    )
+    df["规则强度分"] = risk_score
+    df["风险等级"] = "无风险触发"
+    df.loc[risk & (risk_score >= 6), "风险等级"] = "高风险"
+    df.loc[risk & risk_score.between(4, 5), "风险等级"] = "较高风险"
+    df.loc[risk & (risk_score <= 3), "风险等级"] = "风险关注"
+    df["趋势判断"] = "待接入复权日线后验证"
+    df["行业强弱"] = "待接入可靠行业分类及板块行情"
+    df["量能确认"] = "未验证：当前扫描源无量比"
+    df["统计置信度"] = "未建立样本外统计，不提供概率"
+
     df["扫描时间(UTC)"] = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     df["数据来源"] = "新浪财经公开沪深A股列表（非交易所直连）"
     return df.sort_values(["信号", "成交额"], ascending=[True, False])
