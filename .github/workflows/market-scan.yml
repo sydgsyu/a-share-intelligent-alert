@@ -19,6 +19,38 @@ permissions:
   pages: write
   id-token: write
 jobs:
+  premarket-news:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install public news dependencies
+        run: pip install akshare pandas requests
+      - name: Build premarket brief and scan breaking news
+        env:
+          NTFY_TOPIC: \${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: \${{ secrets.NTFY_SERVER }}
+        run: python scripts/news_monitor.py
+
+  auction-alert:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install auction dependencies
+        run: pip install pandas requests
+      - name: Send 09:25 auction opportunity and risk alerts
+        env:
+          NTFY_TOPIC: \${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: \${{ secrets.NTFY_SERVER }}
+        run: python scripts/auction_alert.py
+
   probe-tencent:
     runs-on: ubuntu-latest
     steps:
