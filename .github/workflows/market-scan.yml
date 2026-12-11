@@ -31,9 +31,17 @@ jobs:
         run: pip install akshare pandas requests
       - name: Build premarket brief and scan breaking news
         env:
-          NTFY_TOPIC: \${{ secrets.NTFY_TOPIC }}
-          NTFY_SERVER: \${{ secrets.NTFY_SERVER }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
         run: python scripts/news_monitor.py
+      - name: Persist news deduplication state and premarket brief
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/news_seen.json docs/news_latest.md
+          git diff --cached --quiet || git commit -m "chore: save premarket brief and news alert state"
+          git pull --rebase origin main
+          git push
 
   auction-alert:
     if: github.event_name == 'schedule'
@@ -47,8 +55,8 @@ jobs:
         run: pip install pandas requests
       - name: Send 09:25 auction opportunity and risk alerts
         env:
-          NTFY_TOPIC: \${{ secrets.NTFY_TOPIC }}
-          NTFY_SERVER: \${{ secrets.NTFY_SERVER }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
         run: python scripts/auction_alert.py
 
   probe-tencent:
