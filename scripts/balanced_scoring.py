@@ -69,12 +69,12 @@ def apply_balanced_scores(frame):
         if trend and trend not in ("日线数据未取得", "待接入复权日线后验证", "北交所复权日线待单独验证"):
             op_available += 20
             op_score += {"多头排列": 20, "偏强震荡": 14, "均线交织": 8, "偏弱震荡": 3, "空头排列": 0}.get(trend, 5)
-        if amount is not None:
+        if amount is not None and ratio is not None:
             op_available += 15
-            op_score += 15 if amount >= 200_000_000 else 11 if amount >= 100_000_000 else 7 if amount >= 30_000_000 else 0
-            if turnover is not None and 1 <= turnover <= 12:
-                op_score += 0
-            elif turnover is not None and turnover > 18:
+            liquidity_points = 15 if amount >= 200_000_000 else 11 if amount >= 100_000_000 else 7 if amount >= 30_000_000 else 0
+            ratio_points = 15 if 1.2 <= ratio <= 2.5 else 9 if 1.0 <= ratio < 1.2 or 2.5 < ratio <= 3.5 else 3
+            op_score += min(liquidity_points, ratio_points)
+            if turnover is not None and turnover > 18:
                 op_score -= 3
         if change is not None and amplitude is not None:
             op_available += 15
@@ -88,8 +88,6 @@ def apply_balanced_scores(frame):
         # until point-in-time fundamental data and a validated stop/target model exist.
         op_score = max(0, min(100, round(op_score)))
         op_cov = round(op_available, 1)
-        if op_cov >= 90 and op_score >= 80 and regime != "系统性偏弱" and risk_coverage if False else False:
-            pass
         # Conservative tiers: A requires >=90% data coverage; B >=80%.
         if op_cov >= 90 and op_score >= 80 and regime != "系统性偏弱":
             op_tier = "A重点机会"
