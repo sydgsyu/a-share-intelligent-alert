@@ -41,7 +41,13 @@ def main():
     day_key = now.strftime("%Y-%m-%d")
     sent = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
     # Keep only the last 7 days to prevent the deduplication state growing forever.
-    sent = {k: v for k, v in sent.items() if v >= (now - timedelta(days=7)).strftime("%Y-%m-%d")}
+    cutoff = (now - timedelta(days=7)).strftime("%Y-%m-%d")
+    # Backward compatibility: old versions stored True; retain those keys for this run.
+    sent = {
+        k: (day_key if v is True else str(v))
+        for k, v in sent.items()
+        if v is True or (isinstance(v, str) and v >= cutoff)
+    }
 
     alerts = df[df["信号"].isin(["机会关注", "风险关注"])].copy()
     if alerts.empty:
