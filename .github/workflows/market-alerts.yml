@@ -2,7 +2,7 @@ name: A-share timed alerts
 on:
   schedule:
     # Start premarket news collection before 09:00 China time.
-    - cron: "50 0 * * 1-5"
+    - cron: "55 0 * * 1-5"
     # Five-minute news checks and 09:25 auction check during China market hours.
     - cron: "*/5 1-7 * * 1-5"
   workflow_dispatch:
