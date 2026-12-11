@@ -2,3 +2,4 @@ pandas>=2.2,<3
 requests>=2.31,<3
 streamlit>=1.38,<2
 baostock>=0.8.9
+akshare>=1.20.64,<2
