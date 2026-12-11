@@ -1,0 +1,192 @@
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import baostock as bs
+import pandas as pd
+import requests
+
+DATA = Path("data/latest.csv")
+OUT = Path("data/research_enriched.csv")
+TENCENT_URL = "https://qt.gtimg.cn/q="
+HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://gu.qq.com/"}
+
+def tencent_symbol(code):
+    code = str(code).zfill(6)
+    if code.startswith(("6", "9")):
+        return "sh" + code
+    if code.startswith(("4", "8", "92")):
+        return "bj" + code
+    return "sz" + code
+
+def fetch_tencent(codes):
+    quotes = {}
+    symbols = [tencent_symbol(c) for c in codes]
+    for start in range(0, len(symbols), 50):
+        batch = symbols[start:start + 50]
+        response = requests.get(TENCENT_URL + ",".join(batch), headers=HEADERS, timeout=20)
+        response.encoding = "gbk"
+        response.raise_for_status()
+        for line in response.text.splitlines():
+            m = re.search(r'v_(?:sh|sz|bj)(\d{6})="([^"]*)"', line)
+            if not m:
+                continue
+            code, payload = m.groups()
+            f = payload.split("~")
+            if len(f) < 50 or f[2] != code:
+                continue
+            def num(i):
+                try:
+                    value = float(f[i])
+                    return value if value > 0 else None
+                except (ValueError, TypeError, IndexError):
+                    return None
+            quotes[code] = {
+                "腾讯现价": num(3),
+                "腾讯成交量手": num(6),
+                "腾讯成交额万元": num(37),
+                "量比": num(49),
+                "腾讯行情时间": f[30] if len(f) > 30 else "",
+            }
+        time.sleep(0.15)
+    return quotes
+
+def bs_rows(rs):
+    if rs.error_code != "0":
+        raise RuntimeError(f"BaoStock query failed: {rs.error_code} {rs.error_msg}")
+    rows = []
+    while rs.next():
+        rows.append(rs.get_row_data())
+    return pd.DataFrame(rows, columns=rs.fields)
+
+def bao_code(code):
+    code = str(code).zfill(6)
+    if code.startswith(("6", "9")):
+        return "sh." + code
+    if code.startswith(("4", "8", "92")):
+        return "bj." + code
+    return "sz." + code
+
+def technical_features(bs_code):
+    fields = "date,code,open,high,low,close,volume,amount,adjustflag,turn,tradestatus,pctChg,isST"
+    end = datetime.now(timezone.utc).date()
+    start = end - timedelta(days=150)
+    rs = bs.query_history_k_data_plus(
+        bs_code, fields, start_date=start.isoformat(), end_date=end.isoformat(),
+        frequency="d", adjustflag="2"
+    )
+    hist = bs_rows(rs)
+    if hist.empty:
+        return None
+    for col in ("close", "volume", "tradestatus"):
+        hist[col] = pd.to_numeric(hist[col], errors="coerce")
+    hist = hist[(hist["tradestatus"] == 1) & hist["close"].notna()].sort_values("date")
+    if len(hist) < 60:
+        return None
+    close = hist["close"]
+    vol = hist["volume"]
+    last = close.iloc[-1]
+    ma = {n: close.tail(n).mean() for n in (5, 10, 20, 60)}
+    vol5 = vol.tail(5).mean()
+    vol20 = vol.tail(20).mean()
+    vol_ratio_daily = (vol.iloc[-1] / vol5) if vol5 and vol5 > 0 else None
+    if last > ma[5] > ma[10] > ma[20] > ma[60]:
+        trend = "多头排列"
+    elif last < ma[5] < ma[10] < ma[20] < ma[60]:
+        trend = "空头排列"
+    elif last > ma[20] and ma[5] > ma[20]:
+        trend = "偏强震荡"
+    elif last < ma[20] and ma[5] < ma[20]:
+        trend = "偏弱震荡"
+    else:
+        trend = "均线交织"
+    return {
+        "前复权MA5": round(ma[5], 4), "前复权MA10": round(ma[10], 4),
+        "前复权MA20": round(ma[20], 4), "前复权MA60": round(ma[60], 4),
+        "前复权趋势": trend,
+        "日成交量/近5日均量": round(vol_ratio_daily, 3) if vol_ratio_daily is not None else "",
+        "近5日均量": round(vol5, 2), "近20日均量": round(vol20, 2),
+        "日线样本数": len(hist), "日线最新日期": hist["date"].iloc[-1],
+        "日线来源": "BaoStock前复权日线",
+    }
+
+def industry_feature(bs_code, day):
+    try:
+        rs = bs.query_stock_industry(code=bs_code, date=day)
+        data = bs_rows(rs)
+        if data.empty:
+            return ""
+        for key in ("industry", "industryName"):
+            if key in data.columns:
+                return str(data.iloc[0][key])
+        return ""
+    except Exception:
+        return ""
+
+def main():
+    if not DATA.exists():
+        raise SystemExit("缺少 data/latest.csv")
+    df = pd.read_csv(DATA).fillna("")
+    if df.empty or "代码" not in df:
+        raise SystemExit("行情清单为空或缺少代码列")
+
+    codes = df["代码"].astype(str).str.zfill(6).tolist()
+    tq = fetch_tencent(codes)
+    for col in ("量比", "腾讯现价", "腾讯成交量手", "腾讯成交额万元", "腾讯行情时间"):
+        df[col] = df["代码"].astype(str).str.zfill(6).map(
+            {k: v.get(col) for k, v in tq.items()}
+        )
+    df["量比"] = pd.to_numeric(df["量比"], errors="coerce")
+    quote_coverage = int(df["量比"].notna().sum())
+
+    login = bs.login()
+    if login.error_code != "0":
+        raise SystemExit(f"BaoStock登录失败：{login.error_code} {login.error_msg}")
+    try:
+        # Research-depth enrichment is applied to every risk/opportunity signal and
+        # the 200 most liquid ordinary names; it does not pretend to be all-stock history.
+        df["_成交额排序"] = pd.to_numeric(df.get("成交额", 0), errors="coerce").fillna(0)
+        focus = set(df[df["信号"].isin(["机会关注", "风险关注"])]["代码"].astype(str).str.zfill(6))
+        liquid = df.nlargest(200, "_成交额排序")["代码"].astype(str).str.zfill(6)
+        focus.update(liquid.tolist())
+        day = datetime.now(timezone.utc).date().isoformat()
+        technical, industries = {}, {}
+        for i, code in enumerate(sorted(focus), 1):
+            bcode = bao_code(code)
+            if bcode.startswith("bj."):
+                continue  # BaoStock does not reliably cover Beijing; do not fabricate.
+            try:
+                feat = technical_features(bcode)
+                if feat:
+                    technical[code] = feat
+                industries[code] = industry_feature(bcode, day)
+            except Exception as exc:
+                print(f"enrichment warning {code}: {type(exc).__name__}: {exc}")
+            if i % 25 == 0:
+                print(f"BaoStock enrichment progress: {i}/{len(focus)}")
+                time.sleep(0.4)
+    finally:
+        bs.logout()
+
+    for col in ("前复权MA5","前复权MA10","前复权MA20","前复权MA60","前复权趋势",
+                "日成交量/近5日均量","近5日均量","近20日均量","日线样本数","日线最新日期","日线来源"):
+        df[col] = df["代码"].astype(str).str.zfill(6).map({k: v.get(col, "") for k,v in technical.items()})
+    df["所属行业"] = df["代码"].astype(str).str.zfill(6).map(industries).fillna("")
+    df["量能确认"] = df.apply(
+        lambda r: ("腾讯实时量比 " + str(round(float(r["量比"]), 2))) if pd.notna(r["量比"]) and str(r["量比"]) not in ("", "0")
+        else ("缺少有效量比，机会信号关闭"), axis=1
+    )
+    df["趋势判断"] = df["前复权趋势"].replace("", "日线数据未取得")
+    df["行业数据状态"] = df["所属行业"].apply(lambda x: "已取得" if str(x).strip() else "未取得")
+    df = df.drop(columns=["_成交额排序"], errors="ignore")
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(DATA, index=False, encoding="utf-8-sig")
+    df.to_csv(OUT, index=False, encoding="utf-8-sig")
+    print(f"Tencent valid volume-ratio coverage: {quote_coverage}/{len(df)} ({quote_coverage/len(df):.1%})")
+    print(f"BaoStock technical history: {len(technical)}/{len(focus)} focused symbols")
+    print(f"Industry classification: {sum(bool(v) for v in industries.values())}/{len(focus)} focused symbols")
+    print("NOTE: Tencent volRatio is the provider's field; missing values stay missing. BaoStock daily volume ratio is separately labelled and is not intraday volume ratio.")
+
+if __name__ == "__main__":
+    main()
