@@ -7,6 +7,8 @@ import baostock as bs
 import pandas as pd
 import requests
 
+from balanced_scoring import apply_balanced_scores
+
 DATA = Path("data/latest.csv")
 OUT = Path("data/research_enriched.csv")
 TENCENT_URL = "https://qt.gtimg.cn/q="
@@ -206,6 +208,8 @@ def main():
             df.loc[valid_industry, "所属行业"]
         ).transform("mean").round(3).to_numpy()
     df = df.drop(columns=["_成交额排序"], errors="ignore")
+    # Replace the legacy labels with the balanced model, retaining old labels for audit.
+    df = apply_balanced_scores(df)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(DATA, index=False, encoding="utf-8-sig")
     df.to_csv(OUT, index=False, encoding="utf-8-sig")
