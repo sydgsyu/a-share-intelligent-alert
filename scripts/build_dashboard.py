@@ -10,7 +10,7 @@ def main():
         raise SystemExit("data/latest.csv 不存在，无法生成看板")
     df = pd.read_csv(DATA).fillna("")
     counts = df.get("信号", pd.Series(dtype=str)).value_counts().to_dict()
-    cols = [c for c in ["代码","名称","最新价","涨跌幅%","成交额","量比","换手率%","振幅%","信号依据","信号"] if c in df.columns]
+    cols = [c for c in ["代码","名称","最新价","涨跌幅%","成交额","量比","换手率%","振幅%","风险等级","规则强度分","风险触发项数","趋势判断","行业强弱","量能确认","统计置信度","信号依据","信号"] if c in df.columns]
     def table(frame):
         if frame.empty:
             return "<p class='empty'>暂无符合条件的记录</p>"
@@ -24,6 +24,11 @@ def main():
     risk = df[df.get("信号", "") == "风险关注"]
     watch = df[df.get("信号", "") == "普通观察"]
     scanned = len(df)
+    changes = pd.to_numeric(df.get("涨跌幅%", pd.Series(dtype=float)), errors="coerce")
+    advances = int((changes > 0).sum())
+    declines = int((changes < 0).sum())
+    unchanged = max(0, scanned - advances - declines)
+    median_change = changes.median() if scanned else float("nan")
     source = str(df["数据来源"].iloc[0]) if scanned and "数据来源" in df else "未知"
     stamp = str(df["扫描时间(UTC)"].iloc[0]) if scanned and "扫描时间(UTC)" in df else "未知"
     OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -37,8 +42,8 @@ section{{display:none}}section.active{{display:block}}.table-wrap{{overflow:auto
 .warning{{padding:12px;border:1px solid #b7791f;border-radius:10px;margin:14px 0}}.empty{{color:GrayText}}@media(max-width:650px){{.cards{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}
 </style><main><h1>📈 A股智能预警看板</h1><p class="sub">免费测试版｜非交易所直连行情｜不自动下单</p>
 <div class="cards"><div class="card">扫描股票<div class="num">{scanned:,}</div></div><div class="card">机会关注<div class="num">{len(opportunity):,}</div></div><div class="card">风险关注<div class="num">{len(risk):,}</div></div><div class="card">普通观察<div class="num">{len(watch):,}</div></div></div>
-<p class="sub">数据来源：{escape(source)}<br>扫描时间（UTC）：{escape(stamp)}</p>
-<div class="warning">数据质量提示：当前扫描入口仍为新浪沪深A股列表；北交所覆盖尚未完成，量比缺失时机会信号保持关闭。腾讯测试仅验证行情字段覆盖，不能替代全市场及量比验收。</div>
+<p class="sub">数据来源：{escape(source)}<br>扫描时间（UTC）：{escape(stamp)}</p><div class="cards"><div class="card">上涨<div class="num">{advances:,}</div></div><div class="card">下跌<div class="num">{declines:,}</div></div><div class="card">平盘/缺失<div class="num">{unchanged:,}</div></div><div class="card">涨跌幅中位数<div class="num">{median_change:.2f}%</div></div></div>
+<div class="warning">研究能力边界：当前具备涨跌幅、振幅、开盘相对强弱及换手率规则筛查；量比未验证、北交所未覆盖、复权日线趋势和行业强弱尚未接入，统计置信度未建立。规则强度分仅表示触发条件数量/权重，不是胜率或收益预测。</div>
 <nav><button onclick="show('risk')">⚠️ 风险关注</button><button onclick="show('op')">⭐ 机会关注</button><button onclick="show('watch')">👀 普通观察</button><button onclick="show('all')">🌐 全部扫描</button></nav>
 <section id="risk" class="active"><h2>风险关注</h2>{table(risk)}</section><section id="op"><h2>机会关注</h2>{table(opportunity)}</section><section id="watch"><h2>普通观察</h2>{table(watch)}</section><section id="all"><h2>全量结果（最多展示300条）</h2>{table(df)}</section>
 <p class="sub">自动生成页面；如数据未更新，请查看 GitHub Actions 最近一次扫描状态。</p></main>
