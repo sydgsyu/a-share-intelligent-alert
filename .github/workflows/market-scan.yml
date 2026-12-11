@@ -38,6 +38,8 @@ jobs:
         run: pip install -r requirements.txt
       - name: Scan market
         run: python scanner.py
+      - name: Enrich Tencent volume ratio, adjusted daily trend and industry data
+        run: python scripts/enrich_research.py
       - name: Build static dashboard
         run: python scripts/build_dashboard.py
       - name: Send optional ntfy alerts
