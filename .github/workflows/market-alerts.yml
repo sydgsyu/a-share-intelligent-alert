@@ -21,8 +21,8 @@ jobs:
         run: pip install akshare pandas requests
       - name: Generate premarket analysis and monitor breaking news
         env:
-          NTFY_TOPIC: \${{ secrets.NTFY_TOPIC }}
-          NTFY_SERVER: \${{ secrets.NTFY_SERVER }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
         run: python scripts/news_monitor.py
       - name: Persist news deduplication state and premarket brief
         run: |
@@ -45,6 +45,6 @@ jobs:
         run: pip install pandas requests
       - name: Send 09:25 auction opportunity and risk alerts
         env:
-          NTFY_TOPIC: \${{ secrets.NTFY_TOPIC }}
-          NTFY_SERVER: \${{ secrets.NTFY_SERVER }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
         run: python scripts/auction_alert.py
