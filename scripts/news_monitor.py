@@ -1,4 +1,4 @@
-import json, os, re
+import json, os, re, hashlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import pandas as pd
@@ -36,7 +36,7 @@ def main():
     state={k:v for k,v in state.items() if str(v)>=cutoff}
     topic=os.getenv("NTFY_TOPIC","").strip()
     server=(os.getenv("NTFY_SERVER") or "https://ntfy.sh").rstrip("/")
-    premarket=now.hour==9 and now.minute<=7
+    premarket=now.hour==9 and now.minute<=7 and state.get("premarket:"+now.strftime("%Y-%m-%d")) != "sent"
     if premarket:
         selected=[x for x in items if x["类别"]!="普通资讯"][:25]
         lines=[f"# A股盘前消息简报｜{now:%Y-%m-%d %H:%M}（北京时间）","","## 盘前分析与预测框架","- 综合隔夜宏观、监管政策、行业催化与公司消息，形成方向性情景判断。","- 消息线索需核验公告原文；未证实传闻不作为机会依据。","- 盘前预测是情景推演，不代表确定涨跌。","","## 重点消息"]
@@ -49,7 +49,7 @@ def main():
     alerts=[]
     for x in items:
         if x["类别"]=="普通资讯" or not x["触发词"]: continue
-        key=str(hash((x["标题"],x["内容"][:100])))
+        key=hashlib.sha256((x["标题"]+"|"+x["内容"][:100]).encode("utf-8")).hexdigest()
         if key not in state: alerts.append(x); state[key]=now.strftime("%Y-%m-%d")
     alerts=alerts[:10]
     if alerts and topic:
