@@ -173,12 +173,31 @@ def main():
                 "日成交量/近5日均量","近5日均量","近20日均量","日线样本数","日线最新日期","日线来源"):
         df[col] = df["代码"].astype(str).str.zfill(6).map({k: v.get(col, "") for k,v in technical.items()})
     df["所属行业"] = df["代码"].astype(str).str.zfill(6).map(industries).fillna("")
-    df["量能确认"] = df.apply(
-        lambda r: ("腾讯实时量比 " + str(round(float(r["量比"]), 2))) if pd.notna(r["量比"]) and str(r["量比"]) not in ("", "0")
-        else ("缺少有效量比，机会信号关闭"), axis=1
+    # Re-evaluate opportunity rules only where the provider supplied a real volume-ratio value.
+    change = pd.to_numeric(df.get("涨跌幅%", pd.Series(index=df.index, dtype=float)), errors="coerce")
+    amount = pd.to_numeric(df.get("成交额", pd.Series(index=df.index, dtype=float)), errors="coerce")
+    turnover = pd.to_numeric(df.get("换手率%", pd.Series(index=df.index, dtype=float)), errors="coerce")
+    amplitude = pd.to_numeric(df.get("振幅%", pd.Series(index=df.index, dtype=float)), errors="coerce")
+    ratio = pd.to_numeric(df["量比"], errors="coerce")
+    opportunity = (
+        change.between(2.0, 6.5) & (amount >= 200_000_000) &
+        ratio.notna() & (ratio >= 1.3) & turnover.between(1.0, 15.0) &
+        (amplitude <= 8.0)
+    )
+    is_risk = df["信号"].eq("风险关注")
+    df.loc[opportunity & ~is_risk, "信号"] = "机会关注"
+    df.loc[opportunity & ~is_risk, "信号依据"] = "涨幅、成交额、腾讯量比、换手率及振幅符合初筛条件"
+    df.loc[~opportunity & df["信号"].eq("机会关注"), "信号"] = "普通观察"
+    df["量能确认"] = df["量比"].apply(
+        lambda x: f"腾讯实时量比 {float(x):.2f}" if pd.notna(x) and str(x) not in ("", "0")
+        else "缺少有效量比，机会信号关闭"
     )
     df["趋势判断"] = df["前复权趋势"].replace("", "日线数据未取得")
     df["行业数据状态"] = df["所属行业"].apply(lambda x: "已取得" if str(x).strip() else "未取得")
+    df["行业样本数"] = df.groupby("所属行业")["代码"].transform("count")
+    df["行业样本平均涨跌幅%"] = df.groupby("所属行业")["涨跌幅%"].transform(
+        lambda x: pd.to_numeric(x, errors="coerce").mean()
+    ).round(3)
     df = df.drop(columns=["_成交额排序"], errors="ignore")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(DATA, index=False, encoding="utf-8-sig")
