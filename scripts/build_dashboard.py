@@ -10,7 +10,7 @@ def main():
         raise SystemExit("data/latest.csv 不存在，无法生成看板")
     df = pd.read_csv(DATA).fillna("")
     counts = df.get("信号", pd.Series(dtype=str)).value_counts().to_dict()
-    cols = [c for c in ["代码","名称","最新价","涨跌幅%","成交额","量比","换手率%","振幅%","风险等级","规则强度分","风险触发项数","趋势判断","前复权MA5","前复权MA10","前复权MA20","前复权MA60","所属行业","行业样本数","行业样本平均涨跌幅%","日成交量/近5日均量","量能确认","统计置信度","信号依据","信号"] if c in df.columns]
+    cols = [c for c in ["市场板块","代码","名称","最新价","涨跌幅%","成交额","量比","换手率%","振幅%","风险等级","规则强度分","风险触发项数","趋势判断","前复权MA5","前复权MA10","前复权MA20","前复权MA60","所属行业","行业样本数","行业样本平均涨跌幅%","日成交量/近5日均量","量能确认","统计置信度","信号依据","信号"] if c in df.columns]
     def table(frame):
         if frame.empty:
             return "<p class='empty'>暂无符合条件的记录</p>"
@@ -43,7 +43,7 @@ section{{display:none}}section.active{{display:block}}.table-wrap{{overflow:auto
 </style><main><h1>📈 A股智能预警看板</h1><p class="sub">免费测试版｜非交易所直连行情｜不自动下单</p>
 <div class="cards"><div class="card">扫描股票<div class="num">{scanned:,}</div></div><div class="card">机会关注<div class="num">{len(opportunity):,}</div></div><div class="card">风险关注<div class="num">{len(risk):,}</div></div><div class="card">普通观察<div class="num">{len(watch):,}</div></div></div>
 <p class="sub">数据来源：{escape(source)}<br>扫描时间（UTC）：{escape(stamp)}</p><div class="cards"><div class="card">上涨<div class="num">{advances:,}</div></div><div class="card">下跌<div class="num">{declines:,}</div></div><div class="card">平盘/缺失<div class="num">{unchanged:,}</div></div><div class="card">涨跌幅中位数<div class="num">{median_change:.2f}%</div></div></div>
-<div class="warning">数据说明：腾讯量比仅在接口实际返回有效值时参与机会筛选；BaoStock前复权日线与行业分类目前仅对风险信号及成交额靠前的研究样本补充，不代表全市场逐股覆盖。行业样本平均涨跌幅是样本统计，不等于官方行业指数涨幅。北交所名单与行情仍待单独验收。规则强度分不是胜率或收益预测。</div>
+<div class="warning">数据说明：腾讯量比仅在接口实际返回有效值时参与机会筛选；BaoStock前复权日线与行业分类目前仅对风险信号及成交额靠前的研究样本补充，不代表全市场逐股覆盖。行业样本平均涨跌幅是样本统计，不等于官方行业指数涨幅。北交所行情通过独立名单及腾讯BJ行情适配器接入，必须以本轮覆盖率测试为准。规则强度分不是胜率或收益预测。</div>
 <nav><button onclick="show('risk')">⚠️ 风险关注</button><button onclick="show('op')">⭐ 机会关注</button><button onclick="show('watch')">👀 普通观察</button><button onclick="show('all')">🌐 全部扫描</button></nav>
 <section id="risk" class="active"><h2>风险关注</h2>{table(risk)}</section><section id="op"><h2>机会关注</h2>{table(opportunity)}</section><section id="watch"><h2>普通观察</h2>{table(watch)}</section><section id="all"><h2>全量结果（最多展示300条）</h2>{table(df)}</section>
 <p class="sub">自动生成页面；如数据未更新，请查看 GitHub Actions 最近一次扫描状态。</p></main>
