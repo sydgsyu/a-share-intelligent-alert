@@ -54,6 +54,7 @@ jobs:
           git add data/latest.csv docs/index.html
           if [ -f data/ntfy_sent.json ]; then git add data/ntfy_sent.json; fi
           if [ -f data/daily_signal_history.csv ]; then git add data/daily_signal_history.csv; fi
+          if [ -f data/daily_market_prices.csv ]; then git add data/daily_market_prices.csv; fi
           if [ -f data/strategy_review.csv ]; then git add data/strategy_review.csv; fi
           git diff --cached --quiet || git commit -m "chore: update latest market scan"
           git push
