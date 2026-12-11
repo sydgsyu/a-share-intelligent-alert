@@ -28,7 +28,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/news_seen.json docs/news_latest.md
+          git add data/news_seen.json
+          if [ -f docs/news_latest.md ]; then git add docs/news_latest.md; fi
           git diff --cached --quiet || git commit -m "chore: save premarket brief and news alert state"
           git pull --rebase origin main
           git push
