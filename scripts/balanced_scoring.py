@@ -18,7 +18,14 @@ def _num(value):
 
 
 def _text(value):
-    return "" if value is None else str(value).strip()
+    if value is None:
+        return ""
+    try:
+        if pd.isna(value):
+            return ""
+    except (TypeError, ValueError):
+        pass
+    return str(value).strip()
 
 
 def apply_balanced_scores(frame):
@@ -59,7 +66,7 @@ def apply_balanced_scores(frame):
         latest, opening = _num(row.get("最新价")), _num(row.get("今开"))
 
         # Opportunity score: 15 + 15 + 20 + 15 + 15 + 10 + 10 = 100.
-        op_score, op_available, reasons = market_score, 15, []
+        op_score, op_available, reasons = market_score, (15 if breadth is not None else 0), []
         if industry and sector_move is not None:
             op_available += 15
             if sector_n is not None and sector_n >= 3:
