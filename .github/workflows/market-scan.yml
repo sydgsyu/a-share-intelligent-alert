@@ -11,6 +11,9 @@ on:
   schedule:
     # Weekdays, every 5 minutes; UTC 01:00-07:55 roughly covers China market hours.
     - cron: "*/5 1-7 * * 1-5"
+concurrency:
+  group: a-share-market-scan
+  cancel-in-progress: false
 permissions:
   contents: write
   pages: write
@@ -36,6 +39,8 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Test balanced scoring rules
+        run: python -m unittest discover -s tests -v
       - name: Scan market
         run: python scanner.py
       - name: Add Beijing Stock Exchange universe and live quotes
@@ -60,6 +65,7 @@ jobs:
           if [ -f data/daily_signal_history.csv ]; then git add data/daily_signal_history.csv; fi
           if [ -f data/daily_market_prices.csv ]; then git add data/daily_market_prices.csv; fi
           if [ -f data/strategy_review.csv ]; then git add data/strategy_review.csv; fi
+          if [ -f data/research_cache.csv ]; then git add data/research_cache.csv; fi
           git diff --cached --quiet || git commit -m "chore: update latest market scan"
           git push
 
