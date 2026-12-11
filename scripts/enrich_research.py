@@ -150,7 +150,7 @@ def main():
     cache_is_current = (
         not old_cache.empty
         and "研究批次日期" in old_cache.columns
-        and old_cache["研究批次日期"].astype(str).eq(china_day).all()
+        and old_cache["研究批次日期"].astype(str).max() == china_day
     )
     if cache_is_current:
         cache_df = old_cache
