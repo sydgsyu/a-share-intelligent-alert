@@ -194,10 +194,17 @@ def main():
     )
     df["趋势判断"] = df["前复权趋势"].replace("", "日线数据未取得")
     df["行业数据状态"] = df["所属行业"].apply(lambda x: "已取得" if str(x).strip() else "未取得")
-    df["行业样本数"] = df.groupby("所属行业")["代码"].transform("count")
-    df["行业样本平均涨跌幅%"] = df.groupby("所属行业")["涨跌幅%"].transform(
-        lambda x: pd.to_numeric(x, errors="coerce").mean()
-    ).round(3)
+    # Blank/unknown industry must remain unknown; never aggregate all missing names as one sector.
+    valid_industry = df["所属行业"].astype(str).str.strip().ne("")
+    df["行业样本数"] = pd.NA
+    df["行业样本平均涨跌幅%"] = pd.NA
+    if valid_industry.any():
+        grouped = df.loc[valid_industry].groupby("所属行业")
+        df.loc[valid_industry, "行业样本数"] = grouped["代码"].transform("count").to_numpy()
+        sector_change = pd.to_numeric(df.loc[valid_industry, "涨跌幅%"], errors="coerce")
+        df.loc[valid_industry, "行业样本平均涨跌幅%"] = sector_change.groupby(
+            df.loc[valid_industry, "所属行业"]
+        ).transform("mean").round(3).to_numpy()
     df = df.drop(columns=["_成交额排序"], errors="ignore")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(DATA, index=False, encoding="utf-8-sig")
