@@ -25,8 +25,10 @@ def main():
     df=df.rename(columns={"code":"代码","name":"名称","open":"竞价价","settlement":"昨收"})
     df["竞价价"]=pd.to_numeric(df["竞价价"],errors="coerce"); df["昨收"]=pd.to_numeric(df["昨收"],errors="coerce")
     df=df[df["代码"].astype(str).str.match(r"^(000|001|002|003|300|301|600|601|603|605|688|689)")].copy()
-    df["竞价涨跌幅%"]=(df["竞价价"]/df["昨收"].replace(0,pd.NA)-1)*100
-    if len(df)<800: raise RuntimeError(f"有效竞价样本不足：{len(df)}")
+    valid=df["竞价价"].notna() & df["昨收"].notna() & (df["昨收"]>0) & (df["竞价价"]>0)
+    df=df[valid].copy()
+    if len(df)<800: raise RuntimeError(f"有效竞价价格覆盖不足：{len(df)}只；拒绝把缺失数据当成无异动")
+    df["竞价涨跌幅%"]=(df["竞价价"]/df["昨收"]-1)*100
     hi=df[df["竞价涨跌幅%"]>=3].sort_values("竞价涨跌幅%",ascending=False).head(12)
     lo=df[df["竞价涨跌幅%"]<=-3].sort_values("竞价涨跌幅%").head(12)
     lines=[f"北京时间：{now:%Y-%m-%d %H:%M}",f"有效竞价样本：{len(df)}只","提示：按竞价价格相对昨收筛选；不是开盘后确认信号，且本数据源未验证竞价量能。"]
