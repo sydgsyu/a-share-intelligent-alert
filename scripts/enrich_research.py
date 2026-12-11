@@ -258,8 +258,10 @@ def main():
     df.to_csv(DATA, index=False, encoding="utf-8-sig")
     df.to_csv(OUT, index=False, encoding="utf-8-sig")
     print(f"Tencent valid volume-ratio coverage: {quote_coverage}/{len(df)} ({quote_coverage/len(df):.1%})")
-    print(f"BaoStock technical history: {len(technical)}/{len(focus)} focused symbols")
-    print(f"Industry classification: {sum(bool(v) for v in industries.values())}/{len(focus)} focused symbols")
+    technical_valid = sum(bool(v.get("日线最新日期")) for v in technical.values())
+    industry_valid = sum(bool(v) for v in industries.values())
+    print(f"BaoStock technical history cache: {technical_valid}/{len(technical)} symbols")
+    print(f"Industry classification cache: {industry_valid}/{len(industries)} symbols")
     print("NOTE: Tencent volRatio is the provider's field; missing values stay missing. BaoStock daily volume ratio is separately labelled and is not intraday volume ratio.")
 
 if __name__ == "__main__":
