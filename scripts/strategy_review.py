@@ -14,9 +14,16 @@ def main():
         raise SystemExit("data/latest.csv 不存在")
     now = datetime.now(timezone.utc)
     force = os.getenv("FORCE_REVIEW_SNAPSHOT") == "1"
-    if not force and (now.hour < 7 or (now.hour == 7 and now.minute < 10)):
-        print("尚未到北京时间15:10，跳过日终复盘快照")
+    # GitHub Actions runs on UTC. China 15:10-15:19 is 07:10-07:19 UTC.
+    if not force and not (now.hour == 7 and 10 <= now.minute < 20):
+        print("当前不在北京时间15:10-15:19日终快照窗口，跳过")
         return
+    today = now.strftime("%Y-%m-%d")
+    if not force and PRICES.exists():
+        existing = pd.read_csv(PRICES, usecols=["日期"])
+        if today in existing["日期"].astype(str).unique():
+            print(f"{today}日终快照已存在，避免盘中重复覆盖")
+            return
 
     market = pd.read_csv(LATEST).fillna("")
     required = {"代码", "名称", "最新价", "信号", "信号依据"}
