@@ -31,9 +31,11 @@ def main():
     lo=df[df["竞价涨跌幅%"]<=-3].sort_values("竞价涨跌幅%").head(12)
     lines=[f"北京时间：{now:%Y-%m-%d %H:%M}",f"有效竞价样本：{len(df)}只","提示：按竞价价格相对昨收筛选；不是开盘后确认信号，且本数据源未验证竞价量能。"]
     if not hi.empty:
-        lines.append("【高开机会线索】"); lines += [f"{r.代码} {r.名称}｜+{r.竞价涨跌幅%:.2f}%" for r in hi.itertuples()]
+        lines.append("【高开机会线索】")
+        lines += [f"{row['代码']} {row['名称']}｜+{row['竞价涨跌幅%']:.2f}%" for _,row in hi.iterrows()]
     if not lo.empty:
-        lines.append("【低开风险提示】"); lines += [f"{r.代码} {r.名称}｜{r.竞价涨跌幅%:.2f}%" for r in lo.itertuples()]
+        lines.append("【低开风险提示】")
+        lines += [f"{row['代码']} {row['名称']}｜{row['竞价涨跌幅%']:.2f}%" for _,row in lo.iterrows()]
     if hi.empty and lo.empty: lines.append("未发现超过±3%的竞价异动。")
     body="\n".join(lines); Path("docs").mkdir(exist_ok=True); Path("docs/auction_latest.md").write_text("# A股09:25集合竞价提示\n\n"+body,encoding="utf-8")
     topic=os.getenv("NTFY_TOPIC","").strip()
