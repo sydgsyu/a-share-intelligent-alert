@@ -142,34 +142,78 @@ def main():
     df["量比"] = pd.to_numeric(df["量比"], errors="coerce")
     quote_coverage = int(df["量比"].notna().sum())
 
-    login = bs.login()
-    if login.error_code != "0":
-        raise SystemExit(f"BaoStock登录失败：{login.error_code} {login.error_msg}")
-    try:
-        # Research-depth enrichment is applied to every risk/opportunity signal and
-        # the 200 most liquid ordinary names; it does not pretend to be all-stock history.
+    # BaoStock history/industry is a daily batch, not a five-minute task.
+    # Reuse the persisted cache for all later intraday scans on the same China date.
+    cache_path = Path("data/research_cache.csv")
+    china_day = (datetime.now(timezone.utc) + timedelta(hours=8)).date().isoformat()
+    old_cache = pd.read_csv(cache_path).fillna("") if cache_path.exists() else pd.DataFrame()
+    cache_is_current = (
+        not old_cache.empty
+        and "研究批次日期" in old_cache.columns
+        and old_cache["研究批次日期"].astype(str).eq(china_day).all()
+    )
+    if cache_is_current:
+        cache_df = old_cache
+        print(f"BaoStock daily cache hit: {len(cache_df)} symbols; no repeated history calls.")
+    else:
+        # Research-depth refresh is limited to the existing risk names and the 200 most
+        # liquid names; the cache accumulates coverage over time but does not claim full-market history.
         df["_成交额排序"] = pd.to_numeric(df.get("成交额", 0), errors="coerce").fillna(0)
-        focus = set(df[df["信号"].isin(["机会关注", "风险关注"])]["代码"].astype(str).str.zfill(6))
+        focus = set(df[df["信号"].isin(["机会关注", "风险关注"]) ]["代码"].astype(str).str.zfill(6))
         liquid = df.nlargest(200, "_成交额排序")["代码"].astype(str).str.zfill(6)
         focus.update(liquid.tolist())
         day = datetime.now(timezone.utc).date().isoformat()
         technical, industries = {}, {}
-        for i, code in enumerate(sorted(focus), 1):
-            bcode = bao_code(code)
-            if bcode.startswith("bj."):
-                continue  # BaoStock does not reliably cover Beijing; do not fabricate.
-            try:
-                feat = technical_features(bcode)
-                if feat:
-                    technical[code] = feat
-                industries[code] = industry_feature(bcode, day)
-            except Exception as exc:
-                print(f"enrichment warning {code}: {type(exc).__name__}: {exc}")
-            if i % 25 == 0:
-                print(f"BaoStock enrichment progress: {i}/{len(focus)}")
-                time.sleep(0.4)
-    finally:
-        bs.logout()
+        login = bs.login()
+        if login.error_code != "0":
+            raise SystemExit(f"BaoStock登录失败：{login.error_code} {login.error_msg}")
+        try:
+            for i, code in enumerate(sorted(focus), 1):
+                bcode = bao_code(code)
+                if bcode.startswith("bj."):
+                    continue  # BaoStock does not reliably cover Beijing; do not fabricate.
+                try:
+                    feat = technical_features(bcode)
+                    if feat:
+                        technical[code] = feat
+                    industries[code] = industry_feature(bcode, day)
+                except Exception as exc:
+                    print(f"enrichment warning {code}: {type(exc).__name__}: {exc}")
+                if i % 25 == 0:
+                    print(f"BaoStock enrichment progress: {i}/{len(focus)}")
+                    time.sleep(0.4)
+        finally:
+            bs.logout()
+
+        rows = []
+        feature_cols = ["前复权MA5","前复权MA10","前复权MA20","前复权MA60","前复权趋势",
+                        "日成交量/近5日均量","近5日均量","近20日均量","日线样本数","日线最新日期","日线来源"]
+        previous = {}
+        if not old_cache.empty and "代码" in old_cache:
+            previous = {str(row["代码"]).zfill(6): row.to_dict() for _, row in old_cache.iterrows()}
+        for code in sorted(focus):
+            record = previous.get(code, {"代码": code})
+            record.update({k: v for k, v in technical.get(code, {}).items()})
+            record["所属行业"] = industries.get(code, record.get("所属行业", ""))
+            record["研究批次日期"] = china_day
+            rows.append(record)
+        # Keep historical cache rows outside today's refresh set.
+        refreshed = {str(row["代码"]).zfill(6) for row in rows}
+        rows.extend(v for k, v in previous.items() if k not in refreshed)
+        cache_df = pd.DataFrame(rows)
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_df.to_csv(cache_path, index=False, encoding="utf-8-sig")
+        print(f"BaoStock daily refresh complete: refreshed {len(focus)} focus symbols; cached {len(cache_df)} symbols.")
+
+    technical_cols = ["前复权MA5","前复权MA10","前复权MA20","前复权MA60","前复权趋势",
+                      "日成交量/近5日均量","近5日均量","近20日均量","日线样本数","日线最新日期","日线来源"]
+    technical = {}
+    industries = {}
+    if not cache_df.empty:
+        for _, cached in cache_df.iterrows():
+            code = str(cached.get("代码", "")).zfill(6)
+            technical[code] = {col: cached.get(col, "") for col in technical_cols}
+            industries[code] = cached.get("所属行业", "")
 
     for col in ("前复权MA5","前复权MA10","前复权MA20","前复权MA60","前复权趋势",
                 "日成交量/近5日均量","近5日均量","近20日均量","日线样本数","日线最新日期","日线来源"):
