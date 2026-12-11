@@ -48,7 +48,7 @@ def main():
     state={k:v for k,v in state.items() if str(v)>=cutoff}
     topic=os.getenv("NTFY_TOPIC","").strip(); server=(os.getenv("NTFY_SERVER") or "https://ntfy.sh").rstrip("/")
     prekey="premarket:"+now.strftime("%Y-%m-%d")
-    premarket=((now.hour==8 and now.minute>=50) or (now.hour==9 and now.minute<=7)) and state.get(prekey)!="sent"
+    premarket=((now.hour==8 and now.minute>=55) or (now.hour==9 and now.minute<=7)) and state.get(prekey)!="sent"
     if premarket:
         risks=sum(x["类别"]=="风险" for x in items); opps=sum(x["类别"]=="机会线索" for x in items)
         highn=sum(x["类别"]=="重大消息待研判" for x in items)
