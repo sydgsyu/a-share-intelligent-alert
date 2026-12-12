@@ -41,6 +41,7 @@ class BalancedScoringTests(unittest.TestCase):
         self.assertEqual(result["信号"], "风险关注")
         self.assertEqual(result["平衡风险等级"], "高风险")
         self.assertEqual(result["旧规则信号"], "机会关注")
+        self.assertFalse(result["提前风险信号"])
 
     def test_early_risk_warning_before_severe_daily_drop(self):
         frame = pd.DataFrame([
@@ -54,6 +55,60 @@ class BalancedScoringTests(unittest.TestCase):
         result = apply_balanced_scores(frame).iloc[0]
         self.assertEqual(result["平衡风险等级"], "提前预警")
         self.assertEqual(result["信号"], "风险关注")
+        # A -2.3% decline alone is not a leading alert.
+        self.assertFalse(result["提前风险信号"])
+
+    def test_leading_risk_requires_early_volume_and_industry_confirmation(self):
+        rows = []
+        for i in range(8):
+            rows.append({
+                "代码": f"6003{i:02d}", "名称": "行业参照",
+                "涨跌幅%": 1.0, "成交额": 80_000_000, "量比": 1.0,
+                "换手率%": 2.0, "振幅%": 2.0, "信号": "普通观察",
+                "前复权趋势": "多头排列", "所属行业": "其他行业",
+                "行业样本平均涨跌幅%": 0.5, "行业上涨占比%": 80,
+                "行业样本数": 8, "最新价": 10.1, "今开": 10.0,
+                "前复权MA20": 9.8,
+            })
+        rows.append({
+            "代码": "600399", "名称": "提前风险样本",
+            "涨跌幅%": 0.2, "成交额": 220_000_000, "量比": 1.8,
+            "换手率%": 5.0, "振幅%": 4.0, "信号": "普通观察",
+            "前复权趋势": "偏弱震荡", "所属行业": "弱势行业",
+            "行业样本平均涨跌幅%": -0.8, "行业上涨占比%": 25,
+            "行业样本数": 8, "最新价": 9.88, "今开": 10.0,
+            "前复权MA20": 10.2,
+        })
+        result = apply_balanced_scores(pd.DataFrame(rows))
+        candidate = result[result["代码"] == "600399"].iloc[0]
+        self.assertTrue(candidate["提前风险信号"])
+        self.assertIn("行业", candidate["提前风险依据"])
+
+    def test_leading_opportunity_requires_volume_and_industry_confirmation(self):
+        rows = []
+        for i in range(8):
+            rows.append({
+                "代码": f"6004{i:02d}", "名称": "行业参照",
+                "涨跌幅%": 0.2, "成交额": 80_000_000, "量比": 1.0,
+                "换手率%": 2.0, "振幅%": 2.0, "信号": "普通观察",
+                "前复权趋势": "多头排列", "所属行业": "电子",
+                "行业样本平均涨跌幅%": 0.6, "行业上涨占比%": 80,
+                "行业样本数": 8, "最新价": 10.1, "今开": 10.0,
+                "前复权MA20": 9.8,
+            })
+        rows.append({
+            "代码": "600499", "名称": "提前机会样本",
+            "涨跌幅%": 0.8, "成交额": 220_000_000, "量比": 1.4,
+            "换手率%": 4.0, "振幅%": 3.0, "信号": "普通观察",
+            "前复权趋势": "多头排列", "所属行业": "电子",
+            "行业样本平均涨跌幅%": 0.6, "行业上涨占比%": 80,
+            "行业样本数": 10, "最新价": 10.1, "今开": 10.0,
+            "前复权MA20": 9.8,
+        })
+        result = apply_balanced_scores(pd.DataFrame(rows))
+        candidate = result[result["代码"] == "600499"].iloc[0]
+        self.assertTrue(candidate["提前机会信号"])
+        self.assertIn("温和放量", candidate["提前机会依据"])
 
     def test_countertrend_strength_is_not_suppressed_by_weak_market(self):
         rows = []
