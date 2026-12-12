@@ -99,8 +99,10 @@ def main():
     risk_rows["信号"] = "风险关注"
     risk_rows["信号依据"] = risk_rows["提前风险依据"].astype(str)
     alerts = pd.concat([opportunity_rows, risk_rows], ignore_index=True)
+    # A flag without a concrete, auditable reason is not a push-worthy signal.
+    alerts = alerts[alerts["信号依据"].astype(str).str.strip().ne("")].copy()
     if alerts.empty:
-        print("本轮没有达到提前预警门槛的个股；普通观察和已发生的大幅涨跌仅留在看板")
+        print("本轮没有达到提前预警门槛且具备明确依据的个股；普通观察和已发生的大幅涨跌仅留在看板")
         STATE.parent.mkdir(parents=True, exist_ok=True)
         STATE.write_text(json.dumps(sent, ensure_ascii=False, indent=2), encoding="utf-8")
         return
