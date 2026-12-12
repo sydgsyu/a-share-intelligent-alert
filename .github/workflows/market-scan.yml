@@ -14,7 +14,7 @@ on:
     - cron: "*/5 1-7 * * 1-5"
 concurrency:
   group: a-share-market-scan
-  cancel-in-progress: false
+  cancel-in-progress: true
 permissions:
   contents: write
   pages: write
@@ -33,6 +33,7 @@ jobs:
         run: python scripts/probe_tencent_quotes.py
   scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
