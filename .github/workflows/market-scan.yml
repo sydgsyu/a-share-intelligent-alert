@@ -9,13 +9,9 @@ on:
       - "scripts/build_dashboard.py"
       - "scripts/enrich_bse.py"
       - "scripts/enrich_research.py"
-      - "scripts/probe_tencent_quotes.py"
       - "scripts/send_ntfy_alerts.py"
       - "scripts/strategy_review.py"
-      - "scripts/auction_alert.py"
-      - "scripts/news_monitor.py"
       - "requirements.txt"
-      - "tests/**"
       - ".github/workflows/market-scan.yml"
   schedule:
     # Weekdays, every 5 minutes; UTC 01:00-07:55 roughly covers China market hours.
