@@ -24,8 +24,8 @@ on:
     # Exact 09:25 China/Singapore auction capture.
     - cron: "25 1 * * 1-5"
 concurrency:
-  group: a-share-${{ github.event.schedule || 'push' }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  group: a-share-market-pipeline
+  cancel-in-progress: false
 permissions:
   contents: write
   pages: write
