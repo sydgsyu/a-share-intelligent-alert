@@ -7,6 +7,7 @@ from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
 import requests
 import xml.etree.ElementTree as ET
+from news_freshness import filter_fresh_news
 
 SG = ZoneInfo("Asia/Singapore")
 NY = ZoneInfo("America/New_York")
@@ -197,6 +198,10 @@ def main():
     ny_now = now.astimezone(NY)
     state = get_state()
     news, feed_status = fetch_news()
+    news, stale_count, unknown_time_count = filter_fresh_news(
+        news, timestamp_key="published", now=now, max_age_hours=96
+    )
+    print(f"美国新闻时效过滤：保留{len(news)}条；过期剔除{stale_count}条；时间缺失/无法解析剔除{unknown_time_count}条；窗口=96小时")
     important = classify_news(news)
     new_news = []
     # First successful run establishes a baseline; never blast the old RSS backlog to the phone.
