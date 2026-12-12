@@ -68,6 +68,21 @@ def push(title, body, priority="high"):
     r.raise_for_status()
     return True
 
+def translate_zh(text):
+    text = str(text or "").strip()
+    if not text or not re.search(r"[A-Za-z]{3}", text):
+        return text
+    try:
+        r = requests.get("https://translate.googleapis.com/translate_a/single",
+            params={"client":"gtx","sl":"auto","tl":"zh-CN","dt":"t","q":text[:1800]},
+            headers=UA, timeout=12)
+        r.raise_for_status()
+        data = r.json()
+        return "".join(part[0] for part in data[0] if part and part[0]).strip() or text
+    except Exception as exc:
+        print("中文翻译接口暂不可用，保留原文：" + type(exc).__name__)
+        return text
+
 def parse_feed(url, source):
     try:
         r = requests.get(url, headers=UA, timeout=20)
@@ -185,9 +200,10 @@ def main():
             new_news.append((key, item))
     # Push up to 8 per polling cycle to avoid flooding; remaining items stay eligible next run.
     for key, item in new_news[:8]:
-        body = (f"来源：{item['source']}\n发布时间：{item['published'] or '来源未提供'}\n"
-                f"标题：{item['title']}\n摘要：{item['summary']}\n原文：{item['link']}\n"
-                "提示：新闻需核验原文、事实状态及市场是否已提前反映，不构成交易指令。")
+        body = (f"消息来源：{item['source']}\n发布时间：{item['published'] or '来源未提供'}\n"
+                f"中文标题：{translate_zh(item['title'])}\n中文摘要：{translate_zh(item['summary'])}\n"
+                f"原文标题：{item['title']}\n原文链接：{item['link']}\n"
+                "核验提示：以官方原文为准，区分已确认事实与市场传闻，并关注市场是否已提前反映。")
         pushed = push("美国重要新闻｜华尔街动态", body)
         if pushed:
             state["seen"][key] = now.isoformat()
@@ -225,17 +241,17 @@ def main():
         quotes, quote_errors = market_quotes()
         lines = [f"# {summary_kind}", f"生成时间：{now:%Y-%m-%d %H:%M}（新加坡时间）",
                  f"纽约时间：{ny_now:%Y-%m-%d %H:%M %Z}", "",
-                 "## 三大指数与七姐妹行情（免费行情接口，可能延迟；以接口时间为准）"]
+                 "## 美国三大指数与七家大型科技公司行情（免费行情接口，可能延迟；以接口时间为准）"]
         if quotes:
             lines.extend(fmt_quote(q) + f"；行情时间 {datetime.fromtimestamp(q['timestamp'], NY):%m-%d %H:%M %Z}" for q in quotes.values())
         else:
             lines.append("本轮未取得可用行情；不以旧数据填充。")
-        lines += ["", "## 美国与华尔街重要新闻"]
+        lines += ["", "## 美国重要新闻与华尔街动态"]
         for x in important[:30]:
-            lines.append(f"- [{x['source']}] {x['published']}｜{x['title']}｜{x['link']}")
+            lines.append(f"- 【{x['source']}】{x['published']}｜{translate_zh(x['title'])}｜原文：{x['link']}")
         if not important:
             lines.append("- 本轮新闻源未筛出重要线索；不代表全网没有重大消息。")
-        lines += ["", "## 数据源运行状态", "- " + "；".join(feed_status),
+        lines += ["", "## 数据来源与运行状态", "- " + "；".join(feed_status),
                   "- 行情异常：" + ("；".join(quote_errors) if quote_errors else "无"),
                   "- 说明：新闻为多源公开RSS聚合；行情来自Yahoo Finance非官方Chart接口，可能延迟或限流；不等同交易所逐笔实时行情。"]
         report = "\n".join(lines)
