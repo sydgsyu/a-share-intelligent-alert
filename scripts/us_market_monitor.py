@@ -78,9 +78,22 @@ def translate_zh(text):
             headers=UA, timeout=12)
         r.raise_for_status()
         data = r.json()
-        return "".join(part[0] for part in data[0] if part and part[0]).strip() or text
+        translated = "".join(part[0] for part in data[0] if part and part[0]).strip()
+        if translated and translated != text:
+            return translated
+        raise RuntimeError("Google翻译未返回有效译文")
     except Exception as exc:
-        print("中文翻译接口暂不可用，保留原文：" + type(exc).__name__)
+        try:
+            backup = requests.get("https://api.mymemory.translated.net/get",
+                params={"q": text[:450], "langpair": "en|zh-CN"}, headers=UA, timeout=10)
+            backup.raise_for_status()
+            translated = str((backup.json().get("responseData") or {}).get("translatedText") or "").strip()
+            if translated and translated.lower() != text[:450].lower() and "MYMEMORY WARNING" not in translated:
+                print("Google翻译不可用，已切换备用中文翻译")
+                return translated
+        except Exception as backup_exc:
+            print("备用中文翻译暂不可用：" + type(backup_exc).__name__)
+        print("中文翻译服务暂不可用，保留原文：" + type(exc).__name__)
         return text
 
 def parse_feed(url, source):
