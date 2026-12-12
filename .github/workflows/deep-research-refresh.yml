@@ -1,0 +1,37 @@
+name: A-share daily deep research cache refresh
+on:
+  schedule:
+    # 15:00 China/Singapore time on weekdays, after the A-share cash session.
+    - cron: "0 7 * * 1-5"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: a-share-deep-research-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deep-research dependencies
+        run: python -m pip install baostock pandas requests
+      - name: Compile research script
+        run: python -m py_compile scripts/enrich_research.py
+      - name: Refresh daily BaoStock history and industry cache only
+        env:
+          CACHE_ONLY: "1"
+        run: python scripts/enrich_research.py
+      - name: Commit deep-research cache
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -f data/research_cache.csv ]; then git add data/research_cache.csv; fi
+          git diff --cached --quiet && exit 0
+          git commit -m "chore: refresh daily deep research cache"
+          git pull --rebase origin main
+          git push
