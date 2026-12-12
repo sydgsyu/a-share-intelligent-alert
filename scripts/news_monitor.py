@@ -192,11 +192,11 @@ def main():
             state[prekey] = "sent"
         print(f"{heading}生成；推送成功={pushed}；重要线索={len(important)}")
 
-    # 每天08:00和20:00推送中国市场全景汇总；周末照常推送重要消息。
+    # 每天08:00和19:00推送中国市场全景汇总；周末照常推送重要消息。
     summary_kind = None
     if now.hour == 8 and now.minute < 15:
         summary_kind = "A股早间全景汇总"
-    elif now.hour == 20 and now.minute < 15:
+    elif now.hour == 19 and now.minute < 15:
         summary_kind = "A股晚间全景汇总"
     if summary_kind:
         summary_key = "summary:" + now.strftime("%Y-%m-%d:") + summary_kind
