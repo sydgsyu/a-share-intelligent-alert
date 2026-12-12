@@ -37,6 +37,23 @@ MAJOR = (
     "关税", "贸易限制", "战争", "地缘政治", "原油", "汇率"
 )
 
+def translate_zh(text):
+    text = str(text or "").strip()
+    if not text or not any(ch.isascii() and ch.isalpha() for ch in text):
+        return text
+    try:
+        response = requests.get(
+            "https://translate.googleapis.com/translate_a/single",
+            params={"client":"gtx","sl":"auto","tl":"zh-CN","dt":"t","q":text[:1800]},
+            timeout=12
+        )
+        response.raise_for_status()
+        data = response.json()
+        return "".join(part[0] for part in data[0] if part and part[0]).strip() or text
+    except Exception as exc:
+        print(f"中文翻译暂不可用，保留原文：{type(exc).__name__}")
+        return text
+
 def fetch():
     """Aggregate independent free public feeds; one source failing must not erase the others."""
     import akshare as ak
@@ -148,7 +165,7 @@ def main():
             "", "## 重点消息"
         ]
         for x in important[:35]:
-            lines.append(f"- **{x['类别']}**｜{x['时间']}｜{x['标题']}｜触发词：{x['触发词']}｜{x['链接']}")
+            lines.append(f"- **{x['类别']}**｜{x['时间']}｜{translate_zh(x['标题'])}｜触发依据：{x['触发词']}｜原文：{x['链接']}")
         if not important:
             lines.append("- 本轮接口正常，抓取到资讯，但没有筛出符合当前重要性规则的消息；这不等于全网没有重要消息。")
         OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -159,6 +176,55 @@ def main():
             state[prekey] = "sent"
         print(f"{heading}生成；推送成功={pushed}；重要线索={len(important)}")
 
+    # 每天08:00和20:00推送中国市场全景汇总；周末照常推送重要消息。
+    summary_kind = None
+    if now.hour == 8 and now.minute < 15:
+        summary_kind = "A股早间全景汇总"
+    elif now.hour == 20 and now.minute < 15:
+        summary_kind = "A股晚间全景汇总"
+    if summary_kind:
+        summary_key = "summary:" + now.strftime("%Y-%m-%d:") + summary_kind
+        if state.get(summary_key) != "sent":
+            lines = [
+                f"# {summary_kind}｜{now:%Y-%m-%d %H:%M}（北京时间）",
+                f"- 本轮多源去重资讯：{len(items)}条；重要消息线索：{len(important)}条。",
+                f"- 风险消息：{len(risks)}条；机会催化：{len(catalysts)}条；政策/宏观：{len(policy)}条。",
+                "- 数据源状态：" + "；".join(f"{k}：{v}" for k, v in source_status.items()),
+                "", "## 重要消息与市场影响线索"
+            ]
+            for x in important[:40]:
+                lines.append(f"- 【{x['类别']}】{x['时间']}｜{translate_zh(x['标题'])}｜触发依据：{x['触发词']}｜原文：{x['链接']}")
+            if not important:
+                lines.append("- 本轮未筛出符合规则的重要消息；不代表市场没有变化。")
+            # Include last available full-market scan snapshot, explicitly labelled with its own timestamp.
+            latest = Path("data/latest.csv")
+            if latest.exists():
+                try:
+                    market = pd.read_csv(latest).fillna("")
+                    lines += ["", "## 最近一次A股全市场扫描"]
+                    if "市场环境" in market and len(market):
+                        lines.append(f"- 市场环境：{market['市场环境'].iloc[0]}")
+                    if "市场上涨家数占比%" in market and len(market):
+                        lines.append(f"- 上涨家数占比：{market['市场上涨家数占比%'].iloc[0]}%")
+                    if "市场涨跌幅中位数%" in market and len(market):
+                        lines.append(f"- 全市场涨跌幅中位数：{market['市场涨跌幅中位数%'].iloc[0]}%")
+                    if "信号" in market:
+                        opp = market[market["信号"] == "机会关注"]
+                        risk_rows = market[market["信号"] == "风险关注"]
+                        lines.append(f"- 当前扫描机会信号：{len(opp)}只；风险信号：{len(risk_rows)}只")
+                        for _, row in pd.concat([opp.head(8), risk_rows.head(8)]).iterrows():
+                            lines.append(f"  - {row.get('名称','')}（{row.get('代码','')}）：{row.get('信号','')}；依据：{row.get('信号依据','')}")
+                    lines.append("- 注：行情部分来自最近一次全市场扫描，不冒充当前实时行情。")
+                except Exception as exc:
+                    lines.append(f"- 最近一次行情看板读取失败：{type(exc).__name__}")
+            report = "\n".join(lines)
+            OUT.parent.mkdir(parents=True, exist_ok=True)
+            OUT.write_text(report, encoding="utf-8")
+            pushed = push(topic, server, summary_kind, report)
+            if pushed:
+                state[summary_key] = "sent"
+            print(f"{summary_kind}生成；推送成功={pushed}")
+
     alerts = []
     for x in important:
         key = hashlib.sha256((x["时间"] + "|" + x["标题"] + "|" + x["内容"][:150]).encode()).hexdigest()
@@ -168,7 +234,7 @@ def main():
     alerts = alerts[:12]
     if alerts:
         body = "\n\n".join(
-            f"{x['类别']}｜{x['时间']}\n{x['标题']}\n{x['内容'][:450]}\n触发词：{x['触发词']}\n原文：{x['链接']}"
+            f"{x['类别']}｜{x['时间']}\n中文标题：{translate_zh(x['标题'])}\n中文内容：{translate_zh(x['内容'][:450])}\n触发依据：{x['触发词']}\n原文链接：{x['链接']}"
             for x in alerts
         )
         pushed = push(topic, server, f"A股重要消息提醒｜{len(alerts)}条", body)
