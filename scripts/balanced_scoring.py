@@ -55,6 +55,8 @@ def apply_balanced_scores(frame):
     opportunity_scores, opportunity_coverage, risk_scores, risk_coverage = [], [], [], []
     opportunity_tiers, risk_tiers, explanations = [], [], []
     relative_strengths, market_risk_notes = [], []
+    early_opportunity_flags, early_risk_flags = [], []
+    early_opportunity_reasons, early_risk_reasons = [], []
 
     for idx, row in df.iterrows():
         change = _num(row.get("涨跌幅%"))
@@ -187,6 +189,79 @@ def apply_balanced_scores(frame):
             risk_tier = "风险观察"
         else:
             risk_tier = "无明确风险"
+        # Push candidates are deliberately stricter than dashboard risk/opportunity labels.
+        # They require leading evidence and explicitly avoid alerts caused only by an already-large move.
+        industry_breadth = _num(row.get("行业上涨占比%"))
+        ma20 = _num(row.get("前复权MA20"))
+        above_ma20 = latest is not None and ma20 is not None and latest > ma20
+        sector_confirmed = (
+            bool(industry) and sector_n is not None and sector_n >= 5
+            and sector_move is not None and industry_breadth is not None
+        )
+        early_op_reasons = []
+        quiet_accumulation = (
+            trend in ("多头排列", "偏强震荡") and above_ma20
+            and change is not None and -0.3 <= change <= 1.2
+            and ratio is not None and 0.6 <= ratio <= 0.95
+            and turnover is not None and 1.0 <= turnover <= 8.0
+            and amplitude is not None and amplitude <= 4.5
+            and amount is not None and amount >= 50_000_000
+            and relative_strength is not None and relative_strength >= 0
+            and sector_confirmed and sector_move >= 0.4 and industry_breadth >= 60
+        )
+        volume_expansion = (
+            trend in ("多头排列", "偏强震荡") and above_ma20
+            and change is not None and 0.0 <= change <= 2.5
+            and ratio is not None and 1.1 <= ratio <= 1.8
+            and turnover is not None and 1.0 <= turnover <= 12.0
+            and amplitude is not None and amplitude <= 6.0
+            and amount is not None and amount >= 100_000_000
+            and relative_strength is not None and relative_strength >= 0.3
+            and sector_confirmed and sector_move >= 0.3 and industry_breadth >= 60
+        )
+        if quiet_accumulation:
+            early_op_reasons.append("趋势保持偏强且价格在MA20上方")
+            early_op_reasons.append("窄幅整理、量比低于1，符合缩量蓄势特征")
+            early_op_reasons.append(f"行业平均涨幅{sector_move:.2f}%，行业上涨占比{industry_breadth:.0f}%")
+        if volume_expansion:
+            early_op_reasons.append("趋势保持偏强且价格在MA20上方")
+            early_op_reasons.append(f"量比{ratio:.2f}、涨幅{change:.2f}%，属于温和放量而非急拉")
+            early_op_reasons.append(f"行业平均涨幅{sector_move:.2f}%，行业上涨占比{industry_breadth:.0f}%")
+        early_opportunity_flags.append(bool(quiet_accumulation or volume_expansion))
+        early_opportunity_reasons.append("；".join(early_op_reasons))
+
+        early_risk_reasons_list = []
+        high_volume_stall = (
+            change is not None and -0.8 <= change <= 0.8
+            and ratio is not None and ratio >= 1.5
+            and turnover is not None and 3.0 <= turnover <= 18.0
+            and intraday_pullback is not None and intraday_pullback <= -1.0
+            and amount is not None and amount >= 100_000_000
+            and sector_confirmed and sector_move <= -0.4 and industry_breadth <= 40
+        )
+        trend_weakening = (
+            trend in ("偏弱震荡", "空头排列")
+            and change is not None and -1.5 <= change <= 0.5
+            and ratio is not None and ratio >= 1.2
+            and amount is not None and amount >= 50_000_000
+            and sector_confirmed and sector_move <= -0.3 and industry_breadth <= 45
+        )
+        sector_spillover = (
+            change is not None and -1.5 <= change <= 0.3
+            and relative_strength is not None and relative_strength <= -0.5
+            and amount is not None and amount >= 100_000_000
+            and sector_confirmed and sector_move <= -0.8 and industry_breadth <= 30
+        )
+        if high_volume_stall:
+            early_risk_reasons_list.append("价格尚未大幅下跌，但盘中回落且量能放大")
+            early_risk_reasons_list.append(f"行业平均涨幅{sector_move:.2f}%，行业上涨占比仅{industry_breadth:.0f}%")
+        if trend_weakening:
+            early_risk_reasons_list.append(f"日线趋势为{trend}，量能放大且行业同步转弱")
+        if sector_spillover:
+            early_risk_reasons_list.append(f"个股相对大盘偏弱，行业平均涨幅{sector_move:.2f}%，上涨占比{industry_breadth:.0f}%")
+        early_risk_flags.append(bool(high_volume_stall or trend_weakening or sector_spillover))
+        early_risk_reasons.append("；".join(early_risk_reasons_list))
+
         risk_scores.append(risk)
         risk_coverage.append(risk_cov)
         risk_tiers.append(risk_tier)
@@ -209,6 +284,10 @@ def apply_balanced_scores(frame):
     df["风险数据覆盖率%"] = risk_coverage
     df["平衡风险等级"] = risk_tiers
     df["平衡评分依据"] = explanations
+    df["提前机会信号"] = early_opportunity_flags
+    df["提前机会依据"] = early_opportunity_reasons
+    df["提前风险信号"] = early_risk_flags
+    df["提前风险依据"] = early_risk_reasons
 
     # The balanced model becomes the displayed production classification.
     # Old labels are retained in 旧规则信号 for audit and comparison.
