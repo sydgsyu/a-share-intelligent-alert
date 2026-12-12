@@ -1,10 +1,5 @@
-name: A-share timed alerts
+name: A-share news monitor code validation
 on:
-  schedule:
-    # Poll public news feeds every 5 minutes, including weekends and holidays.
-    - cron: "*/5 * * * *"
-    # Exact 09:25 China/Singapore auction trigger; script waits for verified 09:26 data.
-    - cron: "25 1 * * 1-5"
   push:
     branches: [main]
     paths:
@@ -19,7 +14,7 @@ concurrency:
 jobs:
   premarket-news:
     timeout-minutes: 12
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'schedule' && github.event.schedule == '*/5 * * * *')
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,7 +22,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install public news dependencies
-        run: pip install akshare pandas requests
+        run: pip install "akshare>=1.20.41,<1.21" pandas requests
       - name: Generate premarket or weekend news brief and monitor important news
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
@@ -43,28 +38,3 @@ jobs:
           git pull --rebase origin main
           git push
 
-  auction-alert:
-    timeout-minutes: 8
-    if: github.event_name == 'schedule' && github.event.schedule == '25 1 * * 1-5'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Install auction dependencies
-        run: pip install pandas requests
-      - name: Generate 09:25 auction data quality report (no unverified signals)
-        env:
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
-        run: python scripts/auction_alert.py
-      - name: Persist auction dashboard
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/auction_latest.md
-          if [ -f data/auction_history.csv ]; then git add data/auction_history.csv; fi
-          git diff --cached --quiet || git commit -m "chore: update A-share auction monitor"
-          git pull --rebase origin main
-          git push
