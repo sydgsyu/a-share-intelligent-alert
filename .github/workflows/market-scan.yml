@@ -14,10 +14,17 @@ on:
       - "requirements.txt"
       - ".github/workflows/market-scan.yml"
   schedule:
-    # Weekdays, every 5 minutes; UTC 01:00-07:55 roughly covers China market hours.
-    - cron: "*/5 1-7 * * 1-5"
+    # All-day 5-minute heartbeat for A-share news and US/Wall Street monitoring.
+    - cron: "*/5 * * * *"
+    # A-share continuous market monitoring: 09:00-14:55 China/Singapore.
+    - cron: "*/5 1-6 * * 1-5"
+    # 15:00 close snapshot and 15:10 end-of-day review.
+    - cron: "0 7 * * 1-5"
+    - cron: "10 7 * * 1-5"
+    # Exact 09:25 China/Singapore auction capture.
+    - cron: "25 1 * * 1-5"
 concurrency:
-  group: a-share-market-scan-v2
+  group: a-share-\${{ github.event.schedule || 'push' }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
 permissions:
   contents: write
@@ -37,6 +44,7 @@ jobs:
       - name: Probe Tencent batch quotes against the Sina HS-A list
         run: python scripts/probe_tencent_quotes.py
   scan:
+    if: github.event_name != 'schedule' || github.event.schedule == '*/5 1-6 * * 1-5' || github.event.schedule == '0 7 * * 1-5' || github.event.schedule == '10 7 * * 1-5'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -81,6 +89,113 @@ jobs:
           git pull --rebase origin main
           git push
 
+
+  news-monitor:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '*/5 * * * *')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Chinese news dependencies
+        run: pip install "akshare>=1.20.41,<1.21" pandas requests
+      - name: Poll Chinese financial news and send important alerts
+        env:
+          NTFY_TOPIC: \${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: \${{ secrets.NTFY_SERVER }}
+        run: python scripts/news_monitor.py
+      - name: Persist news deduplication state and brief
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/news_seen.json
+          if [ -f docs/news_latest.md ]; then git add docs/news_latest.md; fi
+          git diff --cached --quiet || git commit -m "chore: save news alert state and brief"
+          git pull --rebase origin main
+          git push
+
+  us-market-monitor:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '*/5 * * * *')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore US news deduplication state
+        uses: actions/cache/restore@v4
+        with:
+          path: data/us_market_state.json
+          key: us-market-state-\${{ github.run_id }}
+          restore-keys: |
+            us-market-state-
+      - name: Install US monitor dependencies
+        run: pip install requests
+      - name: Poll US news, Wall Street and market data
+        env:
+          NTFY_TOPIC: \${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: \${{ secrets.NTFY_SERVER }}
+        run: python scripts/us_market_monitor.py
+      - name: Save US news deduplication state
+        uses: actions/cache/save@v4
+        with:
+          path: data/us_market_state.json
+          key: us-market-state-\${{ github.run_id }}
+
+  auction-alert:
+    if: github.event_name == 'schedule' && github.event.schedule == '25 1 * * 1-5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install auction dependencies
+        run: pip install pandas requests
+      - name: Capture and verify 09:25 auction data
+        env:
+          NTFY_TOPIC: \${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: \${{ secrets.NTFY_SERVER }}
+        run: python scripts/auction_alert.py
+      - name: Persist auction report and history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/auction_latest.md
+          if [ -f data/auction_history.csv ]; then git add data/auction_history.csv; fi
+          git diff --cached --quiet || git commit -m "chore: update A-share auction monitor"
+          git pull --rebase origin main
+          git push
+
+  deep-research:
+    needs: scan
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '0 7 * * 1-5')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deep-research dependencies
+        run: pip install baostock pandas requests
+      - name: Refresh daily BaoStock cache only
+        env:
+          CACHE_ONLY: "1"
+        run: python scripts/enrich_research.py
+      - name: Persist daily deep-research cache
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -f data/research_cache.csv ]; then git add data/research_cache.csv; fi
+          git diff --cached --quiet && exit 0
+          git commit -m "chore: refresh daily deep research cache"
+          git pull --rebase origin main
+          git push
 
   deploy-pages:
     needs: scan
