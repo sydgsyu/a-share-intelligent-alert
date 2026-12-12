@@ -24,7 +24,7 @@ on:
     # Exact 09:25 China/Singapore auction capture.
     - cron: "25 1 * * 1-5"
 concurrency:
-  group: a-share-\${{ github.event.schedule || 'push' }}
+  group: a-share-${{ github.event.schedule || 'push' }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
 permissions:
   contents: write
@@ -103,8 +103,8 @@ jobs:
         run: pip install "akshare>=1.20.41,<1.21" pandas requests
       - name: Poll Chinese financial news and send important alerts
         env:
-          NTFY_TOPIC: \${{ secrets.NTFY_TOPIC }}
-          NTFY_SERVER: \${{ secrets.NTFY_SERVER }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
         run: python scripts/news_monitor.py
       - name: Persist news deduplication state and brief
         run: |
@@ -129,21 +129,21 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: data/us_market_state.json
-          key: us-market-state-\${{ github.run_id }}
+          key: us-market-state-${{ github.run_id }}
           restore-keys: |
             us-market-state-
       - name: Install US monitor dependencies
         run: pip install requests
       - name: Poll US news, Wall Street and market data
         env:
-          NTFY_TOPIC: \${{ secrets.NTFY_TOPIC }}
-          NTFY_SERVER: \${{ secrets.NTFY_SERVER }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
         run: python scripts/us_market_monitor.py
       - name: Save US news deduplication state
         uses: actions/cache/save@v4
         with:
           path: data/us_market_state.json
-          key: us-market-state-\${{ github.run_id }}
+          key: us-market-state-${{ github.run_id }}
 
   auction-alert:
     if: github.event_name == 'schedule' && github.event.schedule == '25 1 * * 1-5'
@@ -158,8 +158,8 @@ jobs:
         run: pip install pandas requests
       - name: Capture and verify 09:25 auction data
         env:
-          NTFY_TOPIC: \${{ secrets.NTFY_TOPIC }}
-          NTFY_SERVER: \${{ secrets.NTFY_SERVER }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
         run: python scripts/auction_alert.py
       - name: Persist auction report and history
         run: |
