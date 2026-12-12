@@ -24,35 +24,58 @@ def tencent_symbol(code):
     return "sz" + code
 
 def fetch_tencent(codes):
-    quotes = {}
+    """Fetch bounded concurrent batches; isolate a slow/failed batch from the full scan."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     symbols = [tencent_symbol(c) for c in codes]
-    for start in range(0, len(symbols), 50):
-        batch = symbols[start:start + 50]
-        response = requests.get(TENCENT_URL + ",".join(batch), headers=HEADERS, timeout=20)
+    batches = [symbols[i:i + 50] for i in range(0, len(symbols), 50)]
+
+    def fetch_batch(batch):
+        response = requests.get(
+            TENCENT_URL + ",".join(batch),
+            headers=HEADERS,
+            timeout=(5, 12),
+        )
         response.encoding = "gbk"
         response.raise_for_status()
+        parsed = {}
         for line in response.text.splitlines():
             m = re.search(r'v_(?:sh|sz|bj)(\d{6})="([^"]*)"', line)
             if not m:
                 continue
             code, payload = m.groups()
-            f = payload.split("~")
-            if len(f) < 50 or f[2] != code:
+            fields = payload.split("~")
+            if len(fields) < 50 or fields[2] != code:
                 continue
+
             def num(i):
                 try:
-                    value = float(f[i])
+                    value = float(fields[i])
                     return value if value > 0 else None
                 except (ValueError, TypeError, IndexError):
                     return None
-            quotes[code] = {
+
+            parsed[code] = {
                 "腾讯现价": num(3),
                 "腾讯成交量手": num(6),
                 "腾讯成交额万元": num(37),
                 "量比": num(49),
-                "腾讯行情时间": f[30] if len(f) > 30 else "",
+                "腾讯行情时间": fields[30] if len(fields) > 30 else "",
             }
-        time.sleep(0.15)
+        return parsed
+
+    quotes, failures = {}, []
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        futures = {executor.submit(fetch_batch, batch): i for i, batch in enumerate(batches, 1)}
+        for future in as_completed(futures):
+            batch_no = futures[future]
+            try:
+                quotes.update(future.result())
+            except Exception as exc:
+                failures.append(f"{batch_no}批:{type(exc).__name__}")
+    print(f"腾讯量比批次：成功{len(batches)-len(failures)}/{len(batches)}批；有效股票{len(quotes)}/{len(symbols)}只")
+    if failures:
+        print("腾讯量比失败批次（已隔离，不阻断扫描）：" + "、".join(failures[:12]))
     return quotes
 
 def bs_rows(rs):
