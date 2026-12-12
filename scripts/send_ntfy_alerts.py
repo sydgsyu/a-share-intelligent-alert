@@ -37,6 +37,9 @@ def main():
     if missing:
         raise SystemExit("扫描结果缺少字段：" + ",".join(sorted(missing)))
 
+    server = (os.getenv("NTFY_SERVER") or "https://ntfy.sh").strip().rstrip("/")
+    if not server.startswith(("https://", "http://")):
+        raise SystemExit("NTFY_SERVER 必须是完整的 http(s) 地址")
     now = datetime.now(timezone.utc)
     day_key = now.strftime("%Y-%m-%d")
     sent = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
@@ -61,7 +64,7 @@ def main():
             dec = int((pd.to_numeric(df["涨跌幅%"], errors="coerce") < 0).sum())
             title = "⚠️ A股系统性风险预警" if regime == "系统性偏弱" else "⚠️ A股市场风险升温"
             body = (
-                f"扫描时间：{now.strftime('%Y-%m-%d %H:%M UTC")}\n"
+                f"扫描时间：{now.strftime('%Y-%m-%d %H:%M UTC')}\n"
                 f"市场状态：{regime}\n上涨家数占比：{breadth}%\n"
                 f"涨跌幅中位数：{median}%\n上涨：{adv}只；下跌：{dec}只\n"
                 "这是市场广度预警，不是等个股跌到-5%或-7%才提示。"
@@ -91,10 +94,6 @@ def main():
     if new_alerts.empty:
         print("本轮没有新的信号；已按股票、信号类型和日期去重")
         return
-
-    server = (os.getenv("NTFY_SERVER") or "https://ntfy.sh").strip().rstrip("/")
-    if not server.startswith(("https://", "http://")):
-        raise SystemExit("NTFY_SERVER 必须是完整的 http(s) 地址")
 
     # Separate opportunity and risk digests; do not mix different signal classes.
     for signal, group in new_alerts.groupby("信号", sort=False):
