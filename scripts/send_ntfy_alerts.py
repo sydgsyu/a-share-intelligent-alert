@@ -121,7 +121,7 @@ def main():
             ]
 
         omitted = len(group) - min(len(group), MAX_ITEMS_PER_DIGEST)
-        timestamp = now.strftime("%Y-%m-%d %H:%M UTC")
+        timestamp = now.strftime("%Y-%m-%d %H:%M（北京时间）")
         body = (
             f"扫描时间：{timestamp}\n"
             f"本类新增信号：{len(group)}只；以下按优先级展示最多{MAX_ITEMS_PER_DIGEST}只。\n\n"
