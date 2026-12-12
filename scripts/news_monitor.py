@@ -38,27 +38,54 @@ MAJOR = (
 )
 
 def fetch():
-    """Fetch CLS public flash headlines; fail loudly instead of reporting zero news."""
+    """Aggregate independent free public feeds; one source failing must not erase the others."""
     import akshare as ak
-    df = ak.stock_info_global_cls()
-    if df is None or df.empty:
-        raise RuntimeError("财联社公开电报接口返回空数据；本轮不能判断为无重要消息")
-    items = []
-    for _, row in df.iterrows():
-        d = {str(k): str(v).strip() for k, v in row.items() if pd.notna(v)}
-        title = next((v for k, v in d.items() if any(w in k.lower() for w in ("标题", "title"))), "")
-        content = next((v for k, v in d.items() if any(w in k.lower() for w in ("内容", "content", "摘要"))), "")
-        stamp = next((v for k, v in d.items() if any(w in k.lower() for w in ("时间", "日期", "time"))), "")
-        link = next((v for k, v in d.items() if "链接" in k or "url" in k.lower()), "")
-        if not title:
-            vals = [v for v in d.values() if v and not v.startswith("http")]
-            title = vals[0] if vals else ""
-            content = " ".join(vals[1:])
-        if title:
-            items.append({"时间": stamp, "标题": title[:300], "内容": content[:1200], "链接": link})
+    providers = [
+        ("财联社电报", "stock_info_global_cls"),
+        ("东方财富全球快讯", "stock_info_global_em"),
+        ("同花顺全球快讯", "stock_info_global_ths"),
+        ("新浪全球快讯", "stock_info_global_sina"),
+    ]
+    items, status = [], {}
+    for source, function_name in providers:
+        try:
+            function = getattr(ak, function_name)
+            df = function()
+            if df is None or df.empty:
+                status[source] = "空数据"
+                continue
+            count = 0
+            for _, row in df.iterrows():
+                d = {str(k): str(v).strip() for k, v in row.items() if pd.notna(v)}
+                title = next((v for k, v in d.items() if any(w in k.lower() for w in ("标题", "title", "新闻名称"))), "")
+                content = next((v for k, v in d.items() if any(w in k.lower() for w in ("内容", "content", "摘要", "新闻内容"))), "")
+                stamp = next((v for k, v in d.items() if any(w in k.lower() for w in ("时间", "日期", "time", "date"))), "")
+                link = next((v for k, v in d.items() if "链接" in k or "url" in k.lower()), "")
+                if not title:
+                    title = content[:120] if content else ""
+                if not content:
+                    content = title
+                if title:
+                    items.append({"来源": source, "时间": stamp, "标题": title[:300],
+                                  "内容": content[:1200], "链接": link})
+                    count += 1
+            status[source] = f"成功 {count} 条" if count else "接口有数据但字段未识别"
+        except Exception as exc:
+            status[source] = f"失败：{type(exc).__name__}: {str(exc)[:160]}"
     if not items:
-        raise RuntimeError("财联社接口有返回但无法解析标题字段；本轮不能报无消息")
-    return items[:300]
+        raise RuntimeError("所有公开新闻源均未取得可解析资讯：" + "；".join(f"{k}={v}" for k, v in status.items()))
+    # Deduplicate same headline/content across sources while retaining all source names.
+    merged = {}
+    for item in items:
+        key = hashlib.sha256((item["标题"] + "|" + item["内容"][:160]).encode()).hexdigest()
+        if key not in merged:
+            merged[key] = item
+        else:
+            old = merged[key]
+            old["来源"] += "、" + item["来源"]
+            if not old["链接"] and item["链接"]:
+                old["链接"] = item["链接"]
+    return list(merged.values())[:600], status
 
 def classify(item):
     text = item["标题"] + " " + item["内容"]
@@ -91,7 +118,7 @@ def push(topic, server, title, body):
 
 def main():
     now = datetime.now(CN)
-    items = [classify(x) for x in fetch()]
+    items_raw, source_status = fetch()\n    items = [classify(x) for x in items_raw]
     STATE.parent.mkdir(parents=True, exist_ok=True)
     state = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
     cutoff = (now - timedelta(days=4)).strftime("%Y-%m-%d")
@@ -115,7 +142,7 @@ def main():
         heading = "周末重要消息汇总" if weekend_digest else "A股盘前消息与市场观察"
         lines = [
             f"# {heading}｜{now:%Y-%m-%d %H:%M}（北京时间）",
-            f"- 本轮抓取：财联社公开电报 {len(items)} 条；重要消息线索 {len(important)} 条。",
+            f"- 本轮去重后资讯：{len(items)} 条；重要消息线索 {len(important)} 条。",\n            "- 数据源状态：" + "；".join(f"{k}：{v}" for k, v in source_status.items()),
             f"- 分类：风险 {len(risks)} 条、机会催化 {len(catalysts)} 条、政策/宏观 {len(policy)} 条。",
             "- 说明：关键词仅用于筛选线索；每条消息仍需核实来源、发布时间、影响范围及是否已被市场消化。",
             "", "## 重点消息"
@@ -154,7 +181,7 @@ def main():
         print("本轮无新增重要消息；接口抓取成功，不等于全网无消息")
 
     STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"新闻扫描完成：来源=财联社公开电报，抓取={len(items)}条，周末={is_weekend}，盘前={premarket}，周末摘要={weekend_digest}")
+    print(f"新闻扫描完成：多源去重={len(items)}条；数据源=" + "；".join(f"{k}:{v}" for k, v in source_status.items()) + f"；周末={is_weekend}，盘前={premarket}，周末摘要={weekend_digest}")
 
 if __name__ == "__main__":
     main()
