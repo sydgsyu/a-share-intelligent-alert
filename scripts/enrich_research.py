@@ -1,3 +1,4 @@
+import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -152,7 +153,11 @@ def main():
         and "研究批次日期" in old_cache.columns
         and old_cache["研究批次日期"].astype(str).max() == china_day
     )
-    if cache_is_current:
+    skip_baostock = os.getenv("SKIP_BAOSTOCK", "0") == "1"
+    if skip_baostock:
+        cache_df = old_cache
+        print(f"盘中快速扫描：复用已保存的BaoStock深度研究缓存 {len(cache_df)} 只；不在5分钟扫描中重复请求历史日线。")
+    elif cache_is_current:
         cache_df = old_cache
         print(f"BaoStock daily cache hit: {len(cache_df)} symbols; no repeated history calls.")
     else:
