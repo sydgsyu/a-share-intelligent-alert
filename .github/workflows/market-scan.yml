@@ -40,6 +40,8 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Compile Python scripts and tests
+        run: python -m compileall -q scripts tests
       - name: Test balanced scoring rules
         run: python -m unittest discover -s tests -v
       - name: Scan market
