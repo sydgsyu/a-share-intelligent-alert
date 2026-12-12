@@ -94,10 +94,10 @@ def classify(item):
     major = [w for w in MAJOR if w in text]
     if risk:
         category, hits = "风险消息", risk
-    elif catalyst:
-        category, hits = "机会催化线索", catalyst
     elif major:
         category, hits = "重要政策/宏观消息", major
+    elif catalyst:
+        category, hits = "机会催化线索", catalyst
     else:
         category, hits = "普通资讯", []
     item["类别"] = category
