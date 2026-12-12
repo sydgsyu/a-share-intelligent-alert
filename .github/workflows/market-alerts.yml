@@ -44,7 +44,7 @@ jobs:
           python-version: "3.11"
       - name: Install auction dependencies
         run: pip install pandas requests
-      - name: Send 09:25 auction opportunity and risk alerts
+      - name: Generate 09:25 auction data quality report (no unverified signals)
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
