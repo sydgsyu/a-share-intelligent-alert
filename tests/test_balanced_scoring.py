@@ -70,6 +70,20 @@ class BalancedScoringTests(unittest.TestCase):
         self.assertEqual(winner["机会等级"], "逆势强势观察")
         self.assertEqual(winner["信号"], "机会关注")
 
+    def test_countertrend_candidate_can_be_flagged_without_daily_history(self):
+        rows = []
+        for i in range(8):
+            rows.append({"代码":f"6002{i:02d}","名称":"弱势股","涨跌幅%":-2.0,
+                         "成交额":50000000,"量比":1.0,"换手率%":3.0,"振幅%":3.0,
+                         "信号":"普通观察"})
+        rows.append({"代码":"600299","名称":"候选股","涨跌幅%":1.5,
+                     "成交额":350000000,"量比":1.8,"换手率%":4.0,"振幅%":4.0,
+                     "信号":"普通观察"})
+        result = apply_balanced_scores(pd.DataFrame(rows))
+        candidate = result[result["代码"]=="600299"].iloc[0]
+        self.assertEqual(candidate["机会等级"], "逆势强势候选")
+        self.assertEqual(candidate["信号"], "机会关注")
+
 
 if __name__ == "__main__":
     unittest.main()
