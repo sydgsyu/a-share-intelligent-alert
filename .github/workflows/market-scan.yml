@@ -12,6 +12,8 @@ on:
       - "scripts/probe_tencent_quotes.py"
       - "scripts/send_ntfy_alerts.py"
       - "scripts/strategy_review.py"
+      - "scripts/auction_alert.py"
+      - "scripts/news_monitor.py"
       - "requirements.txt"
       - "tests/**"
       - ".github/workflows/market-scan.yml"
