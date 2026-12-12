@@ -35,6 +35,15 @@ jobs:
           git add data/news_seen.json
           if [ -f docs/news_latest.md ]; then git add docs/news_latest.md; fi
           git diff --cached --quiet || git commit -m "chore: save news alert state and brief"
-          git pull --rebase origin main
-          git push
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase origin main
+            if git push; then
+              echo "GitHub state push succeeded"
+              exit 0
+            fi
+            echo "Remote branch advanced; retrying push ($attempt/5)"
+            sleep 2
+          done
+          echo "Unable to push state after 5 attempts"
+          exit 1
 
