@@ -1,8 +1,5 @@
 name: A-share daily deep research cache refresh
 on:
-  schedule:
-    # 15:00 China/Singapore time on weekdays, after the A-share cash session.
-    - cron: "0 7 * * 1-5"
   workflow_dispatch:
 permissions:
   contents: write
