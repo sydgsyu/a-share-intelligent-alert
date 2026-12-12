@@ -306,7 +306,7 @@ jobs:
           response = requests.post(
               f"{server}/{topic}",
               data="仓库部署复验：ntfy 服务端连通性测试成功。若手机未弹出，请检查 ntfy 订阅主题及 iOS 通知权限。",
-              headers={"Title": "A股预警系统｜推送通道测试", "Priority": "default", "Tags": "white_check_mark"},
+              headers={"Title": "A股预警系统｜推送通道测试".encode("utf-8"), "Priority": "default", "Tags": "white_check_mark"},
               timeout=20,
           )
           response.raise_for_status()
