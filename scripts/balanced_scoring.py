@@ -184,7 +184,7 @@ def apply_balanced_scores(frame):
         elif risk >= 45 or (change is not None and change <= -4):
             risk_tier = "较高风险"
         elif early_risk or risk >= 30:
-            risk_tier = "提前预警"
+            risk_tier = "风险确认"
         elif risk >= 20:
             risk_tier = "风险观察"
         else:
