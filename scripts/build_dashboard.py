@@ -43,7 +43,7 @@ section{{display:none}}section.active{{display:block}}.table-wrap{{overflow:auto
 </style><main><h1>📈 A股智能预警看板</h1><p class="sub">免费测试版｜非交易所直连行情｜不自动下单</p>
 <div class="cards"><div class="card">扫描股票<div class="num">{scanned:,}</div></div><div class="card">机会关注<div class="num">{len(opportunity):,}</div></div><div class="card">风险关注<div class="num">{len(risk):,}</div></div><div class="card">普通观察<div class="num">{len(watch):,}</div></div></div>
 <p class="sub">数据来源：{escape(source)}<br>扫描时间（UTC）：{escape(stamp)}</p><div class="cards"><div class="card">上涨<div class="num">{advances:,}</div></div><div class="card">下跌<div class="num">{declines:,}</div></div><div class="card">平盘/缺失<div class="num">{unchanged:,}</div></div><div class="card">涨跌幅中位数<div class="num">{median_change:.2f}%</div></div></div>
-<div class="warning">风险预警升级为提前预警：结合全市场上涨家数占比、涨跌幅中位数、个股跌幅、量比及日内相对开盘回撤，尽量在深跌前识别风险；市场风险升温/系统性偏弱会单独推送。逆势强势股独立筛选，避免大盘下跌时漏掉相对强势机会。旧规则信号保留作审计对照。系统重点识别缩量蓄势、温和放量、资金异动、行业联动、趋势走弱和高位放量滞涨等先行线索。评分和内部等级不作为用户预警依据；缺乏可核验的先行证据时只进入普通观察。</div>
+<div class="warning">风险预警升级为提前预警：结合全市场上涨家数占比、涨跌幅中位数、个股跌幅、量比及日内相对开盘回撤，尽量在深跌前识别风险；市场风险升温/系统性偏弱会单独推送。逆势强势股独立筛选，避免大盘下跌时漏掉相对强势机会。旧规则信号保留作审计对照。系统重点识别缩量蓄势、温和放量、资金异动、行业联动、趋势走弱和高位放量滞涨等先行线索。缺乏可核验的先行证据时只进入普通观察。</div>
 <nav><button onclick="show('risk')">⚠️ 风险关注</button><button onclick="show('op')">⭐ 机会关注</button><button onclick="show('watch')">👀 普通观察</button><button onclick="show('all')">🌐 全部扫描</button></nav>
 <section id="risk" class="active"><h2>风险关注</h2>{table(risk)}</section><section id="op"><h2>机会关注</h2>{table(opportunity)}</section><section id="watch"><h2>普通观察</h2>{table(watch)}</section><section id="all"><h2>全量结果（最多展示300条）</h2>{table(df)}</section>
 <p class="sub">自动生成页面；如数据未更新，请查看 GitHub Actions 最近一次扫描状态。</p></main>
