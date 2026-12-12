@@ -13,7 +13,7 @@ on:
     # Weekdays, every 5 minutes; UTC 01:00-07:55 roughly covers China market hours.
     - cron: "*/5 1-7 * * 1-5"
 concurrency:
-  group: a-share-market-scan
+  group: a-share-market-scan-v2
   cancel-in-progress: true
 permissions:
   contents: write
