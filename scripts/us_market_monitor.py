@@ -19,7 +19,7 @@ UA = {"User-Agent": "Mozilla/5.0 (compatible; USMarketMonitor/1.0; +https://gith
 SYMBOLS = {
     "^DJI": "道琼斯工业指数", "^IXIC": "纳斯达克综合指数", "^GSPC": "标普500",
     "AAPL": "苹果", "MSFT": "微软", "NVDA": "英伟达", "AMZN": "亚马逊",
-    "GOOGL": "谷歌A", "META": "Meta", "TSLA": "特斯拉"
+    "GOOGL": "谷歌A", "META": "脸书母公司Meta", "TSLA": "特斯拉"
 }
 INDEX = {"^DJI", "^IXIC", "^GSPC"}
 NEWS_QUERIES = [
@@ -266,7 +266,7 @@ def main():
             lines.append("- 本轮新闻源未筛出重要线索；不代表全网没有重大消息。")
         lines += ["", "## 数据来源与运行状态", "- " + "；".join(feed_status),
                   "- 行情异常：" + ("；".join(quote_errors) if quote_errors else "无"),
-                  "- 说明：新闻为多源公开RSS聚合；行情来自Yahoo Finance非官方Chart接口，可能延迟或限流；不等同交易所逐笔实时行情。"]
+                  "- 说明：新闻为多源公开RSS聚合；行情来自雅虎财经公开行情接口（非官方），可能延迟或限流；不等同交易所逐笔实时行情。"]
         report = "\n".join(lines)
         OUT.parent.mkdir(parents=True, exist_ok=True)
         OUT.write_text(report, encoding="utf-8")
