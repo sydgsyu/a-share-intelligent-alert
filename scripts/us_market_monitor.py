@@ -154,7 +154,7 @@ def classify_news(items):
     selected = []
     for x in items:
         text = x["title"] + " " + x["summary"]
-        if IMPORTANT.search(text) and KEYWORDS.search(text):
+        if IMPORTANT.search(x["title"]) and KEYWORDS.search(x["title"]):
             selected.append(x)
     return selected
 
@@ -165,7 +165,15 @@ def main():
     news, feed_status = fetch_news()
     important = classify_news(news)
     new_news = []
-    for item in important:
+    # First successful run establishes a baseline; never blast the old RSS backlog to the phone.
+    baseline_created = not state.get("bootstrapped", False)
+    if baseline_created:
+        for item in important:
+            key = hashlib.sha256(item["title"].lower().strip().encode()).hexdigest()
+            state["seen"][key] = now.isoformat()
+        state["bootstrapped"] = True
+        print(f"首次运行建立新闻去重基线：已标记 {len(important)} 条历史标题，不批量推送")
+    for item in ([] if baseline_created else important):
         key = hashlib.sha256(item["title"].lower().strip().encode()).hexdigest()
         if key not in state["seen"]:
             new_news.append((key, item))
