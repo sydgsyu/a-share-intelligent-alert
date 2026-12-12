@@ -140,7 +140,7 @@ def main():
     STATE.parent.mkdir(parents=True, exist_ok=True)
     state = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
     cutoff = (now - timedelta(days=4)).strftime("%Y-%m-%d")
-    state = {k: v for k, v in state.items() if str(v) >= cutoff}
+    state = {k: v for k, v in state.items() if v == "sent" or str(v) >= cutoff}
     topic = os.getenv("NTFY_TOPIC", "").strip()
     server = (os.getenv("NTFY_SERVER") or "https://ntfy.sh").rstrip("/")
 
