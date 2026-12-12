@@ -103,22 +103,20 @@ def main():
             tag = "warning"
             rows = []
             for _, row in group.head(MAX_ITEMS_PER_DIGEST).iterrows():
-                level = str(row.get("风险等级") or risk_level(row["涨跌幅数值"]))
+                level = "风险信号"
                 rows.append(
-                    f"{level}｜{row['代码']} {row['名称']}｜当前涨跌幅 {row['涨跌幅数值']:.2f}%\n"
-                    f"风险分：{row.get('平衡风险分', '')}｜数据覆盖：{row.get('风险数据覆盖率%', '')}%\n"
-                    f"相对大盘：{row.get('相对大盘强度百分点', '')}个百分点\n"
-                    f"触发：{row['信号依据']}"
+                    f"{level}｜{row['代码']} {row['名称']}\n"
+                    f"信号依据：{row['信号依据']}\n"
+                    f"当前涨跌幅仅作行情背景：{row['涨跌幅数值']:.2f}%"
                 )
         else:
             group = group.sort_values("涨跌幅数值", ascending=False, na_position="last")
-            title = f"⭐ A股机会观察｜新增{len(group)}只"
+            title = f"A股机会信号｜新增{len(group)}只"
             tag = "chart_with_upwards_trend"
             rows = [
-                f"{row['代码']} {row['名称']}｜涨幅 {row['涨跌幅数值']:.2f}%\n"
-                f"机会分：{row.get('平衡机会分', '')}｜覆盖率：{row.get('机会数据覆盖率%', '')}%｜等级：{row.get('机会等级', '')}\n"
-                f"相对大盘强度：{row.get('相对大盘强度百分点', '')}个百分点\n"
-                f"触发：{row['信号依据']}"
+                f"{row['代码']} {row['名称']}｜机会信号\n"
+                f"信号依据：{row['信号依据']}\n"
+                f"当前涨跌幅仅作行情背景：{row['涨跌幅数值']:.2f}%"
                 for _, row in group.head(MAX_ITEMS_PER_DIGEST).iterrows()
             ]
 
