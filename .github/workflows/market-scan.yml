@@ -89,13 +89,37 @@ jobs:
           if [ -f data/research_cache.csv ]; then git add data/research_cache.csv; fi
           git diff --cached --quiet || git commit -m "chore: update latest market scan"
           for attempt in 1 2 3 4 5; do
-            git pull --rebase origin main
+            git fetch origin main
+            if ! git rebase origin/main; then
+              conflicts="$(git diff --name-only --diff-filter=U)"
+              if [ -z "$conflicts" ]; then
+                echo "Rebase failed without file conflicts; aborting and retrying"
+                git rebase --abort || true
+                sleep 3
+                continue
+              fi
+              for path in $conflicts; do
+                case "$path" in
+                  data/latest.csv|docs/index.html|data/ntfy_sent.json|data/daily_signal_history.csv|data/daily_market_prices.csv|data/strategy_review.csv|data/research_cache.csv)
+                    echo "Resolve generated-output conflict using this run's fresh result: $path"
+                    git checkout --theirs -- "$path"
+                    git add "$path"
+                    ;;
+                  *)
+                    echo "Unexpected source conflict; aborting to avoid overwriting code: $path"
+                    git rebase --abort || true
+                    exit 1
+                    ;;
+                esac
+              done
+              GIT_EDITOR=true git rebase --continue
+            fi
             if git push; then
               echo "GitHub state push succeeded"
               exit 0
             fi
             echo "Remote branch advanced; retrying push ($attempt/5)"
-            sleep 2
+            sleep 3
           done
           echo "Unable to push state after 5 attempts"
           exit 1
