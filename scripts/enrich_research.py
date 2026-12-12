@@ -159,9 +159,12 @@ def main():
         # Research-depth refresh is limited to the existing risk names and the 200 most
         # liquid names; the cache accumulates coverage over time but does not claim full-market history.
         df["_成交额排序"] = pd.to_numeric(df.get("成交额", 0), errors="coerce").fillna(0)
-        focus = set(df[df["信号"].isin(["机会关注", "风险关注"]) ]["代码"].astype(str).str.zfill(6))
+        # Bound the daily BaoStock workload: all-market screening still covers every symbol,
+        # while deep history/industry enrichment prioritizes the 200 most liquid names plus
+        # up to 100 highest-liquidity opportunity/risk candidates.
+        signal_focus = df[df["信号"].isin(["机会关注", "风险关注"])].nlargest(100, "_成交额排序")["代码"].astype(str).str.zfill(6)
         liquid = df.nlargest(200, "_成交额排序")["代码"].astype(str).str.zfill(6)
-        focus.update(liquid.tolist())
+        focus = set(signal_focus.tolist()) | set(liquid.tolist())
         day = datetime.now(timezone.utc).date().isoformat()
         technical, industries = {}, {}
         login = bs.login()
