@@ -58,6 +58,26 @@ def main():
         if v is True or (isinstance(v, str) and v >= cutoff)
     }
 
+    # Never push signals from stale Friday/holiday quotes on weekends.
+    # Tencent's timestamp is YYYYMMDDHHMMSS; only today's verified quotes can alert.
+    if "腾讯行情时间" not in df.columns:
+        print("缺少腾讯行情时间戳：停止手机预警，防止使用陈旧行情")
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(json.dumps(sent, ensure_ascii=False, indent=2), encoding="utf-8")
+        return
+    quote_stamp = df["腾讯行情时间"].astype(str).str.replace(r"\.0$", "", regex=True).str.slice(0, 14)
+    quote_dt = pd.to_datetime(quote_stamp, format="%Y%m%d%H%M%S", errors="coerce")
+    fresh_mask = quote_dt.dt.date == now.date()
+    fresh_ratio = float(fresh_mask.mean()) if len(df) else 0.0
+    if fresh_ratio < 0.75:
+        latest_quote = quote_dt.max()
+        print(f"行情过期或非交易日：最新行情时间={latest_quote}；当日有效覆盖率={fresh_ratio:.1%}；停止手机预警")
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(json.dumps(sent, ensure_ascii=False, indent=2), encoding="utf-8")
+        return
+    df = df.loc[fresh_mask].copy()
+    print(f"行情时间校验通过：当日有效股票{len(df)}只，覆盖率{fresh_ratio:.1%}")
+
     # Market-wide risk is sent once per regime per China trading day,
     # separately from individual stock alerts.
     regime = str(df["市场环境"].iloc[0]) if "市场环境" in df and len(df) else "数据不足"
@@ -108,8 +128,9 @@ def main():
         return
 
     alerts["涨跌幅数值"] = pd.to_numeric(alerts["涨跌幅%"], errors="coerce")
+    # One alert per stock and signal type per China trading day.
     alerts["事件键"] = alerts.apply(
-        lambda r: f"{day_key}|{r['代码']}|{r['信号']}|{r['信号依据']}", axis=1
+        lambda r: f"{day_key}|{r['代码']}|{r['信号']}", axis=1
     )
     new_alerts = alerts[~alerts["事件键"].isin(sent)].copy()
     if new_alerts.empty:
