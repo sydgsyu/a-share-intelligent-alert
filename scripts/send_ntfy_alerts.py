@@ -49,6 +49,33 @@ def main():
         if v is True or (isinstance(v, str) and v >= cutoff)
     }
 
+    # Market-wide risk is sent once per regime per China trading day,
+    # separately from individual stock alerts.
+    regime = str(df["市场环境"].iloc[0]) if "市场环境" in df and len(df) else "数据不足"
+    if regime in ("风险升温", "系统性偏弱"):
+        market_key = f"{day_key}|市场风险|{regime}"
+        if market_key not in sent:
+            breadth = df["市场上涨家数占比%"].iloc[0] if "市场上涨家数占比%" in df else "未知"
+            median = df["市场涨跌幅中位数%"].iloc[0] if "市场涨跌幅中位数%" in df else "未知"
+            adv = int((pd.to_numeric(df["涨跌幅%"], errors="coerce") > 0).sum())
+            dec = int((pd.to_numeric(df["涨跌幅%"], errors="coerce") < 0).sum())
+            title = "⚠️ A股系统性风险预警" if regime == "系统性偏弱" else "⚠️ A股市场风险升温"
+            body = (
+                f"扫描时间：{now.strftime('%Y-%m-%d %H:%M UTC")}\n"
+                f"市场状态：{regime}\n上涨家数占比：{breadth}%\n"
+                f"涨跌幅中位数：{median}%\n上涨：{adv}只；下跌：{dec}只\n"
+                "这是市场广度预警，不是等个股跌到-5%或-7%才提示。"
+                "请重点观察指数是否继续走弱、下跌家数是否扩散及行业是否同步转弱。"
+            )
+            response = requests.post(
+                f"{server}/{topic}", data=body.encode("utf-8"),
+                headers={"Title": title.encode("utf-8"), "Priority": "high", "Tags": "warning"},
+                timeout=20,
+            )
+            response.raise_for_status()
+            sent[market_key] = day_key
+            print(f"ntfy market warning sent: {regime}, breadth={breadth}, median={median}")
+
     alerts = df[df["信号"].isin(["机会关注", "风险关注"])].copy()
     if alerts.empty:
         print("本轮没有符合推送条件的机会或风险信号")
@@ -79,8 +106,9 @@ def main():
             for _, row in group.head(MAX_ITEMS_PER_DIGEST).iterrows():
                 level = str(row.get("风险等级") or risk_level(row["涨跌幅数值"]))
                 rows.append(
-                    f"{level}｜{row['代码']} {row['名称']}｜跌幅 {row['涨跌幅数值']:.2f}%\n"
+                    f"{level}｜{row['代码']} {row['名称']}｜当前涨跌幅 {row['涨跌幅数值']:.2f}%\n"
                     f"风险分：{row.get('平衡风险分', '')}｜数据覆盖：{row.get('风险数据覆盖率%', '')}%\n"
+                    f"相对大盘：{row.get('相对大盘强度百分点', '')}个百分点\n"
                     f"触发：{row['信号依据']}"
                 )
         else:
@@ -90,6 +118,7 @@ def main():
             rows = [
                 f"{row['代码']} {row['名称']}｜涨幅 {row['涨跌幅数值']:.2f}%\n"
                 f"机会分：{row.get('平衡机会分', '')}｜覆盖率：{row.get('机会数据覆盖率%', '')}%｜等级：{row.get('机会等级', '')}\n"
+                f"相对大盘强度：{row.get('相对大盘强度百分点', '')}个百分点\n"
                 f"触发：{row['信号依据']}"
                 for _, row in group.head(MAX_ITEMS_PER_DIGEST).iterrows()
             ]
