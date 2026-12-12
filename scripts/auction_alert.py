@@ -20,6 +20,7 @@ BOARDS = {
     "深圳主板": ("m:0 t:6", 0),
     "创业板": ("m:0 t:80", 0),
     "科创板": ("m:1 t:23", 1),
+    "北交所": ("m:0 t:81 s:2048", 0),
 }
 SAMPLES = {
     "上海主板": ["600519", "601318", "603259", "605499", "600000"],
@@ -160,8 +161,19 @@ def main():
     sample_results = []
     sample_codes = {code for codes in SAMPLES.values() for code in codes}
     sample_stocks = df[df["代码"].isin(sample_codes)].to_dict("records")
-    if len(sample_stocks) != 20:
-        raise RuntimeError(f"竞价校验样本不完整：{len(sample_stocks)}/20")
+    # Select five currently listed BSE securities from the latest full-market scan.
+    latest_path = Path("data/latest.csv")
+    if latest_path.exists():
+        latest = pd.read_csv(latest_path).fillna("")
+        if "市场板块" in latest.columns:
+            bse = latest[latest["市场板块"].astype(str).str.contains("北交所", na=False)].copy()
+            if "成交额" in bse.columns:
+                bse["_amount"] = pd.to_numeric(bse["成交额"], errors="coerce").fillna(0)
+                bse = bse.sort_values("_amount", ascending=False)
+            bse_codes = bse["代码"].astype(str).str.zfill(6).head(5).tolist()
+            sample_stocks.extend(df[df["代码"].isin(bse_codes)].to_dict("records"))
+    if len(sample_stocks) != 25:
+        raise RuntimeError(f"沪深京五板块竞价校验样本不完整：{len(sample_stocks)}/25")
     with ThreadPoolExecutor(max_workers=4) as executor:
         futures = [executor.submit(verify_sample, row, trade_date) for row in sample_stocks]
         for future in as_completed(futures):
@@ -174,11 +186,11 @@ def main():
     df["竞价涨跌幅%"] = (df["竞价价"] / df["昨收"] - 1) * 100
     price_valid = df["竞价价"].notna() & df["昨收"].notna() & (df["竞价价"] > 0) & (df["昨收"] > 0)
     coverage = int(price_valid.sum()) / len(df)
-    if passed != 20 or coverage < 0.90:
+    if passed != 25 or coverage < 0.90:
         lines = [
             f"采集时间：{captured_at:%Y-%m-%d %H:%M:%S}（北京时间）",
             f"沪深四板股票池：{len(df)}只；有效竞价参考价：{int(price_valid.sum())}只；覆盖率：{coverage:.1%}",
-            f"20只跨板块样本核验：{passed}/20，未通过生产质量门槛。",
+            f"25只沪深京跨板块样本核验：{passed}/25，未通过生产质量门槛。",
             "本轮不保存历史基准、不生成机会/风险推送；请勿把不完整数据当作无信号。",
             "样本核验详情：" + "；".join(f"{x['代码']}：{'通过' if x.get('通过') else x.get('原因','字段不一致')}" for x in sample_results),
         ]
@@ -199,7 +211,8 @@ def main():
     combined = combined[combined["交易日"].isin(dates)].copy()
     combined.to_csv(HISTORY, index=False, encoding="utf-8-sig")
 
-    industry = df.groupby("行业", dropna=False).agg(
+    industry_source = df[df["行业"].astype(str).str.strip().ne("")].copy()
+    industry = industry_source.groupby("行业", dropna=False).agg(
         行业样本数=("代码","count"),
         行业竞价平均涨跌幅=("竞价涨跌幅%","mean"),
         行业上涨占比=("竞价涨跌幅%",lambda x: (x > 0).mean()),
@@ -235,8 +248,8 @@ def main():
 
     lines = [
         f"采集时间：{captured_at:%Y-%m-%d %H:%M:%S}（北京时间）",
-        f"股票池：沪深主板、创业板、科创板共{len(pool)}只；有效参考价{len(df)}只；覆盖率{coverage:.1%}",
-        f"数据质量：20只跨板块样本核验{passed}/20通过；竞价价格、匹配量额以东方财富09:26最终撮合记录为准。",
+        f"股票池：沪深主板、创业板、科创板、北交所共{len(pool)}只；有效参考价{len(df)}只；覆盖率{coverage:.1%}",
+        f"数据质量：25只沪深京跨板块样本核验{passed}/25通过；竞价价格、匹配量额以东方财富09:26最终撮合记录为准。",
         f"机会候选：{len(opp)}只；风险候选：{len(risk)}只；具备至少5个历史竞价样本的股票：{int((df['有效历史天数'] >= 5).sum())}只。",
         "",
         "## 机会候选（竞价线索，仍需09:30后确认）",
@@ -253,7 +266,7 @@ def main():
     lines += [
         "",
         "## 数据边界与确认规则",
-        "- 本轮使用东方财富四板批量行情快照，并以20只跨板块个股09:26趋势源记录交叉核验；样本不一致则整轮拒绝发布信号。",
+        "- 本轮使用东方财富四板批量行情快照，并以25只沪深京跨板块个股09:26趋势源记录交叉核验；样本不一致则整轮拒绝发布信号。",
         "- 当前公开批量接口可验证竞价参考价、最终匹配量和匹配金额；没有取得可核验的买方/卖方未匹配量字段，因此不把买卖失衡写成事实。",
         "- 同阶段量能比较使用同一股票过去5个交易日09:25最终竞价量中位数；历史样本不足5天时不触发机会/风险候选。",
         "- 行业共振按本轮竞价涨跌幅计算；竞价候选不等于买卖指令，需观察09:30—09:35连续竞价是否确认。",
