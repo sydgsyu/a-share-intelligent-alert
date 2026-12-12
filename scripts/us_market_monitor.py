@@ -119,11 +119,11 @@ def fetch_quote(symbol):
     meta = result.get("meta", {})
     timestamps = result.get("timestamp") or []
     quote = (result.get("indicators", {}).get("quote") or [{}])[0]
-    closes, volumes = quote.get("close") or [], quote.get("volume") or []
+    opens, closes, volumes = quote.get("open") or [], quote.get("close") or [], quote.get("volume") or []
     bars = []
     for i, ts in enumerate(timestamps):
         if i < len(closes) and closes[i] is not None:
-            bars.append((int(ts), float(closes[i]), volumes[i] if i < len(volumes) else None))
+            bars.append((int(ts), float(opens[i]) if i < len(opens) and opens[i] is not None else float(closes[i]), float(closes[i]), volumes[i] if i < len(volumes) else None))
     if not bars:
         raise RuntimeError("无有效5分钟K线")
     price = float(meta.get("regularMarketPrice") or bars[-1][1])
@@ -133,10 +133,15 @@ def fetch_quote(symbol):
     if not prev:
         raise RuntimeError("缺少昨收基准")
     prev = float(prev)
-    last_ts, last_close, last_vol = bars[-1]
-    prev_bar = bars[-2][1] if len(bars) > 1 else last_close
+    last_ts, last_open, last_close, last_vol = bars[-1]
+    latest_day = datetime.fromtimestamp(last_ts, NY).date()
+    session_bars = [b for b in bars if datetime.fromtimestamp(b[0], NY).date() == latest_day]
+    session_open = session_bars[0][1]
+    session_close = session_bars[-1][2]
+    prev_bar = bars[-2][2] if len(bars) > 1 else last_close
     return {"symbol":symbol,"name":SYMBOLS[symbol],"price":price,"prev":prev,
             "day_pct":(price/prev-1)*100,"bar_pct":(last_close/prev_bar-1)*100 if prev_bar else 0,
+            "open":session_open,"close":session_close,
             "timestamp":last_ts,"volume":last_vol,"bars":len(bars)}
 
 def market_quotes():
@@ -149,7 +154,7 @@ def market_quotes():
     return results, errors
 
 def fmt_quote(q):
-    return f"{q['name']}（{q['symbol']}）：{q['price']:,.2f}，日涨跌 {q['day_pct']:+.2f}%"
+    return f"{q['name']}（{q['symbol']}）：开盘 {q['open']:,.2f}，最新/收盘 {q['close']:,.2f}，现价 {q['price']:,.2f}，日涨跌 {q['day_pct']:+.2f}%"
 
 def classify_news(items):
     selected = []
@@ -196,7 +201,7 @@ def main():
         alerts = []
         for s, q in quotes.items():
             threshold = 0.55 if s in INDEX else 1.35
-            if abs(q["bar_pct"]) >= threshold:
+            if abs(q["bar_pct"]) >= threshold and (now.astimezone(timezone.utc) - datetime.fromtimestamp(q["timestamp"], timezone.utc)).total_seconds() <= 900:
                 event_key = f"move:{s}:{int(q['timestamp'])}"
                 if event_key not in state["seen"]:
                     direction = "快速拉升" if q["bar_pct"] > 0 else "快速下挫"
@@ -212,9 +217,9 @@ def main():
 
     # Full summaries at 08:00 and 20:00 Singapore time; every-5-minute cron invokes this gate.
     summary_kind = None
-    if now.minute < 5 and now.hour == 8:
+    if now.minute < 15 and now.hour == 8:
         summary_kind = "早间美股全景总结"
-    elif now.minute < 5 and now.hour == 20:
+    elif now.minute < 15 and now.hour == 20:
         summary_kind = "晚间美股全景总结"
     if summary_kind:
         quotes, quote_errors = market_quotes()
