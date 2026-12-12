@@ -38,7 +38,7 @@ class BalancedScoringTests(unittest.TestCase):
             "行业样本数": 10, "最新价": 9.0, "今开": 10.0,
         }])
         result = apply_balanced_scores(frame).iloc[0]
-        self.assertEqual(result["信号"], "风险关注")
+        self.assertEqual(result["信号"], "普通观察")
         self.assertEqual(result["平衡风险等级"], "高风险")
         self.assertEqual(result["旧规则信号"], "机会关注")
         self.assertFalse(result["提前风险信号"])
@@ -54,9 +54,22 @@ class BalancedScoringTests(unittest.TestCase):
         ])
         result = apply_balanced_scores(frame).iloc[0]
         self.assertEqual(result["平衡风险等级"], "提前预警")
-        self.assertEqual(result["信号"], "风险关注")
+        self.assertEqual(result["信号"], "普通观察")
         # A -2.3% decline alone is not a leading alert.
         self.assertFalse(result["提前风险信号"])
+
+    def test_large_decline_alone_never_becomes_an_early_alert(self):
+        frame = pd.DataFrame([{
+            "代码": "300324", "名称": "大幅下跌样本", "涨跌幅%": -17.01,
+            "成交额": 300000000, "量比": 1.0, "换手率%": 20.0,
+            "振幅%": 18.0, "信号": "风险关注", "前复权趋势": "空头排列",
+            "所属行业": "", "行业样本平均涨跌幅%": "", "行业样本数": "",
+            "最新价": 8.3, "今开": 10.0,
+        }])
+        result = apply_balanced_scores(frame).iloc[0]
+        self.assertEqual(result["信号"], "普通观察")
+        self.assertFalse(result["提前风险信号"])
+        self.assertEqual(result["信号依据"], "")
 
     def test_leading_risk_requires_early_volume_and_industry_confirmation(self):
         rows = []
