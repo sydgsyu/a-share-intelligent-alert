@@ -23,6 +23,12 @@ def risk_level(change):
         return "中风险"
     return "观察风险"
 
+def is_true(value):
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ("true", "1", "yes", "y")
+
+
 def main():
     topic = os.getenv("NTFY_TOPIC", "").strip()
     if not topic:
@@ -79,9 +85,22 @@ def main():
             sent[market_key] = day_key
             print(f"ntfy market warning sent: {regime}, breadth={breadth}, median={median}")
 
-    alerts = df[df["信号"].isin(["机会关注", "风险关注"])].copy()
+    # Push only dedicated leading-signal gates; confirmed large drops remain on the dashboard.
+    if not {"提前机会信号", "提前风险信号"}.issubset(df.columns):
+        print("缺少提前信号字段：本轮不推送个股，避免退回旧的追跌/追涨规则")
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(json.dumps(sent, ensure_ascii=False, indent=2), encoding="utf-8")
+        return
+
+    opportunity_rows = df[df["提前机会信号"].apply(is_true)].copy()
+    risk_rows = df[df["提前风险信号"].apply(is_true)].copy()
+    opportunity_rows["信号"] = "机会关注"
+    opportunity_rows["信号依据"] = opportunity_rows["提前机会依据"].astype(str)
+    risk_rows["信号"] = "风险关注"
+    risk_rows["信号依据"] = risk_rows["提前风险依据"].astype(str)
+    alerts = pd.concat([opportunity_rows, risk_rows], ignore_index=True)
     if alerts.empty:
-        print("本轮没有符合推送条件的机会或风险信号")
+        print("本轮没有达到提前预警门槛的个股；普通观察和已发生的大幅涨跌仅留在看板")
         STATE.parent.mkdir(parents=True, exist_ok=True)
         STATE.write_text(json.dumps(sent, ensure_ascii=False, indent=2), encoding="utf-8")
         return
@@ -99,11 +118,11 @@ def main():
     for signal, group in new_alerts.groupby("信号", sort=False):
         if signal == "风险关注":
             group = group.sort_values("涨跌幅数值", ascending=True, na_position="last")
-            title = f"⚠️ A股风险预警｜新增{len(group)}只"
+            title = f"⚠️ A股提前风险预警｜新增{len(group)}只"
             tag = "warning"
             rows = []
             for _, row in group.head(MAX_ITEMS_PER_DIGEST).iterrows():
-                level = "风险信号"
+                level = "提前风险预警"
                 rows.append(
                     f"{level}｜{row['代码']} {row['名称']}\n"
                     f"信号依据：{row['信号依据']}\n"
@@ -111,7 +130,7 @@ def main():
                 )
         else:
             group = group.sort_values("涨跌幅数值", ascending=False, na_position="last")
-            title = f"A股机会信号｜新增{len(group)}只"
+            title = f"A股提前机会线索｜新增{len(group)}只"
             tag = "chart_with_upwards_trend"
             rows = [
                 f"{row['代码']} {row['名称']}｜机会信号\n"
