@@ -40,6 +40,79 @@ def request_sina_page(page):
     raise RuntimeError("新浪全市场行情列表连续请求失败；" + " | ".join(errors))
 
 
+def fetch_market_eastmoney():
+    """Fallback full-market quote source when Sina is slow or unavailable."""
+    url = "https://82.push2.eastmoney.com/api/qt/clist/get"
+    fs = "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"
+    rows = []
+    page = 1
+    while page <= 40:
+        params = {
+            "pn": page, "pz": 200, "po": 1, "np": 1, "fid": "f12",
+            "ut": "bd1d9ddb04089700cf9c27f6f7426281", "fltt": 2, "invt": 2,
+            "fs": fs,
+            "fields": "f2,f3,f4,f5,f6,f7,f8,f9,f12,f14,f15,f16,f17,f18,f20,f21,f23",
+        }
+        last_error = None
+        payload = None
+        for attempt in range(3):
+            try:
+                response = requests.get(url, params=params, headers=HEADERS, timeout=(5, 12))
+                response.raise_for_status()
+                payload = response.json()
+                break
+            except Exception as exc:
+                last_error = exc
+                time.sleep(0.5 * (attempt + 1))
+        if payload is None:
+            raise RuntimeError(f"东方财富第{page}页请求失败：{type(last_error).__name__}: {last_error}")
+        data = payload.get("data") or {}
+        batch = data.get("diff") or []
+        if isinstance(batch, dict):
+            batch = list(batch.values())
+        for item in batch:
+            rows.append({
+                "symbol": str(item.get("f12") or ""),
+                "代码": str(item.get("f12") or ""),
+                "名称": str(item.get("f14") or ""),
+                "最新价": item.get("f2"),
+                "涨跌幅%": item.get("f3"),
+                "涨跌额": item.get("f4"),
+                "成交量": item.get("f5"),
+                "成交额": item.get("f6"),
+                "振幅%": item.get("f7"),
+                "换手率%": item.get("f8"),
+                "市盈率": item.get("f9"),
+                "最高": item.get("f15"),
+                "最低": item.get("f16"),
+                "今开": item.get("f17"),
+                "昨收": item.get("f18"),
+                "总市值": item.get("f20"),
+                "流通市值": item.get("f21"),
+                "pb": item.get("f23"),
+            })
+        total = int(data.get("total") or 0)
+        print(f"东方财富备用行情：第{page}页，累计{len(rows)}只，接口总数{total}")
+        if not batch or page * 200 >= total:
+            break
+        page += 1
+        time.sleep(0.25)
+    if len(rows) < 800:
+        raise RuntimeError(f"东方财富备用行情覆盖不足：{len(rows)}只")
+    df = pd.DataFrame(rows)
+    for col in ("最新价","涨跌幅%","涨跌额","成交量","成交额","振幅%","换手率%",
+                "市盈率","最高","最低","今开","昨收","总市值","流通市值","pb"):
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+    code_mask = df["代码"].astype(str).str.match(r"^(000|001|002|003|300|301|600|601|603|605|688|689)")
+    name_mask = ~df["名称"].astype(str).str.contains(r"ST|退", case=False, na=False)
+    df = df[code_mask & name_mask].drop_duplicates(subset=["代码"]).reset_index(drop=True)
+    if len(df) < 800:
+        raise RuntimeError(f"东方财富有效沪深A股样本仅{len(df)}只，低于保护阈值")
+    df["量比"] = float("nan")
+    df.attrs["provider"] = "东方财富公开沪深A股行情列表（非交易所直连）"
+    return df
+
+
 def fetch_market():
     rows = []
     for page in range(1, MAX_PAGES + 1):
@@ -94,11 +167,12 @@ def fetch_market():
         raise RuntimeError(
             f"有效沪深A股样本仅 {len(df)} 只，低于保护阈值；不写入不完整结果"
         )
-    df.attrs["provider"] = "新浪财经沪深A股行情列表"
+    df.attrs["provider"] = "新浪财经公开沪深A股行情列表（非交易所直连）"
     return df
 
 
 def classify(df):
+    provider = df.attrs.get("provider", "公开行情源（非交易所直连）")
     df = df.copy()
     change = df["涨跌幅%"].fillna(0)
     amount = df["成交额"].fillna(0)
@@ -164,12 +238,16 @@ def classify(df):
     df["统计置信度"] = "未建立样本外统计，不提供概率"
 
     df["扫描时间(UTC)"] = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    df["数据来源"] = "新浪财经公开沪深A股列表（非交易所直连）"
+    df["数据来源"] = provider
     return df.sort_values(["信号", "成交额"], ascending=[True, False])
 
 
 def main():
-    raw = fetch_market()
+    try:
+        raw = fetch_market()
+    except Exception as sina_error:
+        print(f"新浪行情源不可用，切换东方财富备用接口：{type(sina_error).__name__}: {sina_error}")
+        raw = fetch_market_eastmoney()
     result = classify(raw)
     Path("data").mkdir(exist_ok=True)
     result.to_csv("data/latest.csv", index=False, encoding="utf-8-sig")
