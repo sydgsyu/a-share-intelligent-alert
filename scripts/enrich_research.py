@@ -213,6 +213,10 @@ def main():
         cache_df.to_csv(cache_path, index=False, encoding="utf-8-sig")
         print(f"BaoStock daily refresh complete: refreshed {len(focus)} focus symbols; cached {len(cache_df)} symbols.")
 
+    if os.getenv("CACHE_ONLY", "0") == "1":
+        print(f"深度研究缓存刷新完成：{len(cache_df)}只；本任务只保存研究缓存，不覆盖盘中行情文件。")
+        return
+
     technical_cols = ["前复权MA5","前复权MA10","前复权MA20","前复权MA60","前复权趋势",
                       "日成交量/近5日均量","近5日均量","近20日均量","日线样本数","日线最新日期","日线来源"]
     technical = {}
