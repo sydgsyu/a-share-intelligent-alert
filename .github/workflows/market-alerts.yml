@@ -1,18 +1,14 @@
 name: A-share timed alerts
 on:
   schedule:
-    # Weekday premarket: 08:55 China time.
-    - cron: "55 0 * * 1-5"
-    # Weekday intraday news checks and auction trigger window.
-    - cron: "*/5 1-7 * * 1-5"
-    # Weekend news monitoring: every 30 minutes, 08:00-22:00 China time.
-    - cron: "*/30 0-14 * * 0,6"
+    # Poll public news feeds every 5 minutes, including weekends and holidays.
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 permissions:
   contents: write
 jobs:
   premarket-news:
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
