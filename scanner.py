@@ -25,9 +25,9 @@ def request_sina_page(page):
         "node": "hs_a", "symbol": "", "_s_r_a": "page",
     }
     errors = []
-    for attempt in range(4):
+    for attempt in range(3):
         try:
-            response = requests.get(SINA_URL, params=params, headers=HEADERS, timeout=20)
+            response = requests.get(SINA_URL, params=params, headers=HEADERS, timeout=(5, 12))
             response.raise_for_status()
             payload = response.json()
             if not isinstance(payload, list):
@@ -35,7 +35,7 @@ def request_sina_page(page):
             return payload
         except Exception as exc:
             errors.append(f"第{attempt + 1}次 {type(exc).__name__}: {exc}")
-            if attempt < 3:
+            if attempt < 2:
                 time.sleep(2 ** attempt)
     raise RuntimeError("新浪全市场行情列表连续请求失败；" + " | ".join(errors))
 
