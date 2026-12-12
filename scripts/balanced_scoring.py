@@ -43,8 +43,10 @@ def apply_balanced_scores(frame):
 
     if breadth is None:
         regime, market_score = "数据不足", 0
-    elif breadth < 0.35 or (median_change is not None and median_change <= -1.5):
+    elif breadth < 0.30 or (median_change is not None and median_change <= -2.0):
         regime, market_score = "系统性偏弱", 0
+    elif breadth < 0.42 or (median_change is not None and median_change <= -0.8):
+        regime, market_score = "风险升温", 4
     elif breadth >= 0.60 and median_change is not None and median_change > 0.5:
         regime, market_score = "偏强", 15
     else:
@@ -52,6 +54,7 @@ def apply_balanced_scores(frame):
 
     opportunity_scores, opportunity_coverage, risk_scores, risk_coverage = [], [], [], []
     opportunity_tiers, risk_tiers, explanations = [], [], []
+    relative_strengths, market_risk_notes = [], []
 
     for idx, row in df.iterrows():
         change = _num(row.get("涨跌幅%"))
@@ -64,6 +67,8 @@ def apply_balanced_scores(frame):
         sector_move = _num(row.get("行业样本平均涨跌幅%"))
         sector_n = _num(row.get("行业样本数"))
         latest, opening = _num(row.get("最新价")), _num(row.get("今开"))
+        relative_strength = (change - median_change) if change is not None and median_change is not None else None
+        relative_strengths.append(round(relative_strength, 2) if relative_strength is not None else "")
 
         # Opportunity score: 15 + 15 + 20 + 15 + 15 + 10 + 10 = 100.
         op_score, op_available, reasons = market_score, (15 if breadth is not None else 0), []
@@ -96,9 +101,21 @@ def apply_balanced_scores(frame):
         op_score = max(0, min(100, round(op_score)))
         op_cov = round(op_available, 1)
         # Conservative tiers: A requires >=90% data coverage; B >=80%.
-        if op_cov >= 90 and op_score >= 80 and regime != "系统性偏弱":
+        countertrend = (
+            regime in ("风险升温", "系统性偏弱")
+            and change is not None and change >= 1.0
+            and relative_strength is not None and relative_strength >= 2.0
+            and amount is not None and amount >= 200_000_000
+            and ratio is not None and ratio >= 1.5
+            and trend in ("多头排列", "偏强震荡")
+            and op_cov >= 50
+        )
+        if countertrend:
+            op_tier = "逆势强势观察"
+            reasons.append("逆势强于大盘至少2个百分点，且量能、流动性和趋势满足初筛")
+        elif op_cov >= 90 and op_score >= 80 and regime not in ("系统性偏弱", "风险升温"):
             op_tier = "A重点机会"
-        elif op_cov >= 80 and op_score >= 70 and regime != "系统性偏弱":
+        elif op_cov >= 80 and op_score >= 70 and regime not in ("系统性偏弱", "风险升温"):
             op_tier = "B机会观察"
         elif op_score >= 60:
             op_tier = "观察待核验"
@@ -113,7 +130,9 @@ def apply_balanced_scores(frame):
         if op_cov < 80:
             reasons.append("关键数据覆盖不足，禁止升级为正式机会")
         if regime == "系统性偏弱":
-            reasons.append("市场环境偏弱，暂停新增高等级机会")
+            reasons.append("市场广度/中位数触发系统性偏弱")
+        elif regime == "风险升温":
+            reasons.append("市场广度/中位数出现风险升温")
         opportunity_scores.append(op_score)
         opportunity_coverage.append(op_cov)
         opportunity_tiers.append(op_tier)
@@ -136,16 +155,35 @@ def apply_balanced_scores(frame):
             if turnover >= 18 and change is not None and change < 0:
                 risk += 3
         # Event/fundamental risk is not scored until reliable event/fundamental fields exist.
-        if breadth is not None and sector_move is not None:
+        if breadth is not None:
             risk_available += 15
-            risk += 15 if regime == "系统性偏弱" and sector_move < -1 else 8 if sector_move < -1 else 0
+            risk += 15 if regime == "系统性偏弱" else 8 if regime == "风险升温" else 0
+        if change is not None and amount is not None and amount >= 100_000_000:
+            if change <= -2.0:
+                risk += 6
+            if change <= -3.0:
+                risk += 6
+        if change is not None and ratio is not None and ratio >= 1.5 and change <= -1.5:
+            risk += 8
+        intraday_pullback = ((latest / opening) - 1) * 100 if latest is not None and opening is not None and opening > 0 else None
+        if intraday_pullback is not None and intraday_pullback <= -1.5:
+            risk += 6
+        if intraday_pullback is not None and intraday_pullback <= -2.5:
+            risk += 4
         risk = min(100, round(risk))
         risk_cov = round(risk_available, 1)
-        if risk >= 70 or (change is not None and change <= -7):
+        early_risk = (
+            (change is not None and change <= -2.0 and amount is not None and amount >= 100_000_000)
+            or (intraday_pullback is not None and intraday_pullback <= -1.5 and change is not None and change < 0)
+            or (regime in ("风险升温", "系统性偏弱") and change is not None and change <= -1.0)
+        )
+        if risk >= 65 or (change is not None and change <= -7):
             risk_tier = "高风险"
-        elif risk >= 55 or (change is not None and change <= -5):
+        elif risk >= 45 or (change is not None and change <= -4):
             risk_tier = "较高风险"
-        elif risk >= 40:
+        elif early_risk or risk >= 30:
+            risk_tier = "提前预警"
+        elif risk >= 20:
             risk_tier = "风险观察"
         else:
             risk_tier = "无明确风险"
@@ -156,6 +194,14 @@ def apply_balanced_scores(frame):
 
     df["市场环境"] = regime
     df["市场上涨家数占比%"] = round(breadth * 100, 2) if breadth is not None else ""
+    df["市场涨跌幅中位数%"] = round(median_change, 2) if median_change is not None else ""
+    df["相对大盘强度百分点"] = relative_strengths
+    df["市场风险提示"] = (
+        "系统性风险：上涨家数占比低于30%或涨跌幅中位数不高于-2%"
+        if regime == "系统性偏弱" else
+        "风险升温：上涨家数占比低于42%或涨跌幅中位数不高于-0.8%"
+        if regime == "风险升温" else "未触发市场级风险阈值"
+    )
     df["平衡机会分"] = opportunity_scores
     df["机会数据覆盖率%"] = opportunity_coverage
     df["机会等级"] = opportunity_tiers
@@ -168,9 +214,9 @@ def apply_balanced_scores(frame):
     # Old labels are retained in 旧规则信号 for audit and comparison.
     df["信号"] = "普通观察"
     df["信号依据"] = df["平衡评分依据"]
-    df.loc[df["机会等级"].isin(["A重点机会", "B机会观察"]), "信号"] = "机会关注"
-    df.loc[df["平衡风险等级"].isin(["高风险", "较高风险"]), "信号"] = "风险关注"
-    df.loc[df["信号"].eq("风险关注"), "信号依据"] = "平衡风险评分 " + df["平衡风险分"].astype(str) + "分；" + df["平衡风险等级"]
+    df.loc[df["机会等级"].isin(["A重点机会", "B机会观察", "逆势强势观察"]), "信号"] = "机会关注"
+    df.loc[df["平衡风险等级"].isin(["高风险", "较高风险", "提前预警"]), "信号"] = "风险关注"
+    df.loc[df["信号"].eq("风险关注"), "信号依据"] = "提前/确认风险识别：风险分 " + df["平衡风险分"].astype(str) + "分；" + df["平衡风险等级"] + "；" + df["市场风险提示"]
     df["风险等级"] = df["平衡风险等级"]
     df["规则强度分"] = df["平衡风险分"]
     return df
