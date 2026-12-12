@@ -107,12 +107,12 @@ def apply_balanced_scores(frame):
             and relative_strength is not None and relative_strength >= 2.0
             and amount is not None and amount >= 200_000_000
             and ratio is not None and ratio >= 1.5
-            and trend in ("多头排列", "偏强震荡")
-            and op_cov >= 50
+            and trend not in ("空头排列", "偏弱震荡")
+            and op_cov >= 45
         )
         if countertrend:
-            op_tier = "逆势强势观察"
-            reasons.append("逆势强于大盘至少2个百分点，且量能、流动性和趋势满足初筛")
+            op_tier = "逆势强势观察" if trend in ("多头排列", "偏强震荡") else "逆势强势候选"
+            reasons.append("逆势强于大盘至少2个百分点，且量能、流动性满足初筛；日线趋势已验证" if trend in ("多头排列", "偏强震荡") else "逆势强于大盘至少2个百分点，量能与流动性达标；日线趋势待核验")
         elif op_cov >= 90 and op_score >= 80 and regime not in ("系统性偏弱", "风险升温"):
             op_tier = "A重点机会"
         elif op_cov >= 80 and op_score >= 70 and regime not in ("系统性偏弱", "风险升温"):
@@ -214,7 +214,7 @@ def apply_balanced_scores(frame):
     # Old labels are retained in 旧规则信号 for audit and comparison.
     df["信号"] = "普通观察"
     df["信号依据"] = df["平衡评分依据"]
-    df.loc[df["机会等级"].isin(["A重点机会", "B机会观察", "逆势强势观察"]), "信号"] = "机会关注"
+    df.loc[df["机会等级"].isin(["A重点机会", "B机会观察", "逆势强势观察", "逆势强势候选"]), "信号"] = "机会关注"
     df.loc[df["平衡风险等级"].isin(["高风险", "较高风险", "提前预警"]), "信号"] = "风险关注"
     df.loc[df["信号"].eq("风险关注"), "信号依据"] = "提前/确认风险识别：风险分 " + df["平衡风险分"].astype(str) + "分；" + df["平衡风险等级"] + "；" + df["市场风险提示"]
     df["风险等级"] = df["平衡风险等级"]
