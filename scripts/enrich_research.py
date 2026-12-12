@@ -135,7 +135,8 @@ def main():
         raise SystemExit("行情清单为空或缺少代码列")
 
     codes = df["代码"].astype(str).str.zfill(6).tolist()
-    tq = fetch_tencent(codes)
+    cache_only = os.getenv("CACHE_ONLY", "0") == "1"
+    tq = {} if cache_only else fetch_tencent(codes)
     for col in ("量比", "腾讯现价", "腾讯成交量手", "腾讯成交额万元", "腾讯行情时间"):
         df[col] = df["代码"].astype(str).str.zfill(6).map(
             {k: v.get(col) for k, v in tq.items()}
@@ -213,7 +214,7 @@ def main():
         cache_df.to_csv(cache_path, index=False, encoding="utf-8-sig")
         print(f"BaoStock daily refresh complete: refreshed {len(focus)} focus symbols; cached {len(cache_df)} symbols.")
 
-    if os.getenv("CACHE_ONLY", "0") == "1":
+    if cache_only:
         print(f"深度研究缓存刷新完成：{len(cache_df)}只；本任务只保存研究缓存，不覆盖盘中行情文件。")
         return
 
