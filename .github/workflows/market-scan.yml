@@ -82,6 +82,7 @@ jobs:
           if [ -f data/strategy_review.csv ]; then git add data/strategy_review.csv; fi
           if [ -f data/research_cache.csv ]; then git add data/research_cache.csv; fi
           git diff --cached --quiet || git commit -m "chore: update latest market scan"
+          git pull --rebase origin main
           git push
 
 
