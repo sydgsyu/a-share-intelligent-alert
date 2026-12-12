@@ -172,7 +172,7 @@ def main():
         OUT.write_text("\n".join(lines), encoding="utf-8")
         title = f"A股{heading}｜{now:%m-%d}"
         pushed = push(topic, server, title, "\n".join(lines))
-        if premarket:
+        if premarket and pushed:
             state[prekey] = "sent"
         print(f"{heading}生成；推送成功={pushed}；重要线索={len(important)}")
 
@@ -230,7 +230,6 @@ def main():
         key = hashlib.sha256((x["时间"] + "|" + x["标题"] + "|" + x["内容"][:150]).encode()).hexdigest()
         if key not in state:
             alerts.append(x)
-            state[key] = now.strftime("%Y-%m-%d")
     alerts = alerts[:12]
     if alerts:
         body = "\n\n".join(
@@ -238,6 +237,10 @@ def main():
             for x in alerts
         )
         pushed = push(topic, server, f"A股重要消息提醒｜{len(alerts)}条", body)
+        if pushed:
+            for x in alerts:
+                key = hashlib.sha256((x["时间"] + "|" + x["标题"] + "|" + x["内容"][:150]).encode()).hexdigest()
+                state[key] = now.strftime("%Y-%m-%d")
         print(f"新增重要消息={len(alerts)}；推送成功={pushed}")
     else:
         print("本轮无新增重要消息；接口抓取成功，不等于全网无消息")
