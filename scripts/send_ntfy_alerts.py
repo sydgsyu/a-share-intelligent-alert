@@ -10,25 +10,33 @@ DATA = Path("data/latest.csv")
 STATE = Path("data/ntfy_sent.json")
 MAX_ITEMS_PER_DIGEST = 8
 
-def risk_level(change):
-    try:
-        value = float(change)
-    except (TypeError, ValueError):
-        return "风险待核实"
-    if value <= -7:
-        return "高风险"
-    if value <= -5:
-        return "较高风险"
-    if value <= -3:
-        return "中风险"
-    return "观察风险"
-
 def is_true(value):
     if isinstance(value, bool):
         return value
     return str(value).strip().lower() in ("true", "1", "yes", "y")
 
 
+def valid_early_reason(value, kind):
+    """Require a concrete leading-indicator explanation; reject score/tier text."""
+    reason = str(value or "").strip()
+    if not reason:
+        return False
+    forbidden = ("风险分", "机会分", "风险等级", "高风险", "较高风险",
+                 "风险确认", "风险观察", "未触发市场级风险阈值",
+                 "提前/确认风险识别", "风险评分", "机会评分")
+    if any(token in reason for token in forbidden):
+        return False
+    if kind == "risk":
+        return (
+            ("价格尚未大幅下跌" in reason and "行业平均涨幅" in reason)
+            or ("日线趋势为" in reason and "行业同步转弱" in reason)
+            or ("个股相对大盘偏弱" in reason and "行业平均涨幅" in reason)
+        )
+    return (
+        "趋势保持偏强" in reason
+        and ("窄幅整理" in reason or "量比" in reason)
+        and "行业平均涨幅" in reason
+    )
 def main():
     topic = os.getenv("NTFY_TOPIC", "").strip()
     if not topic:
@@ -114,10 +122,17 @@ def main():
 
     opportunity_rows = df[df["提前机会信号"].apply(is_true)].copy()
     risk_rows = df[df["提前风险信号"].apply(is_true)].copy()
-    opportunity_rows["信号"] = "机会关注"
     opportunity_rows["信号依据"] = opportunity_rows["提前机会依据"].astype(str)
-    risk_rows["信号"] = "风险关注"
     risk_rows["信号依据"] = risk_rows["提前风险依据"].astype(str)
+    # Hard gate: legacy score/tier text and unsupported reasons never reach mobile.
+    opportunity_rows = opportunity_rows[
+        opportunity_rows["信号依据"].apply(lambda x: valid_early_reason(x, "opportunity"))
+    ].copy()
+    risk_rows = risk_rows[
+        risk_rows["信号依据"].apply(lambda x: valid_early_reason(x, "risk"))
+    ].copy()
+    opportunity_rows["信号"] = "机会关注"
+    risk_rows["信号"] = "风险关注"
     alerts = pd.concat([opportunity_rows, risk_rows], ignore_index=True)
     # A flag without a concrete, auditable reason is not a push-worthy signal.
     alerts = alerts[alerts["信号依据"].astype(str).str.strip().ne("")].copy()
