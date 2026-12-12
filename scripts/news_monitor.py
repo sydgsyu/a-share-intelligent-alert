@@ -233,6 +233,24 @@ def main():
                     lines.append("- 注：行情部分来自最近一次全市场扫描，不冒充当前实时行情。")
                 except Exception as exc:
                     lines.append(f"- 最近一次行情看板读取失败：{type(exc).__name__}")
+            review_path = Path("data/strategy_review.csv")
+            if review_path.exists():
+                try:
+                    review = pd.read_csv(review_path).fillna("")
+                    if {"观察周期", "区间涨跌幅%"}.issubset(review.columns):
+                        lines += ["", "## 近期策略复盘（按后续交易日快照）"]
+                        review["区间涨跌幅%"] = pd.to_numeric(review["区间涨跌幅%"], errors="coerce")
+                        for horizon in ("1个交易日", "3个交易日", "5个交易日"):
+                            sample = review[(review["观察周期"] == horizon) & review["区间涨跌幅%"].notna()]
+                            if len(sample) >= 5:
+                                win_rate = (sample["区间涨跌幅%"] > 0).mean() * 100
+                                average_return = sample["区间涨跌幅%"].mean()
+                                lines.append(f"- {horizon}：有效样本{len(sample)}条；正收益占比{win_rate:.1f}%；平均区间涨跌幅{average_return:+.2f}%。")
+                            else:
+                                lines.append(f"- {horizon}：有效样本{len(sample)}条，样本不足5条，暂不计算胜率。")
+                        lines.append("- 注：复盘按真实后续交易日快照计算，不等同于实盘收益，未扣交易成本与滑点。")
+                except Exception as exc:
+                    lines.append(f"- 策略复盘读取失败：{type(exc).__name__}")
             report = "\n".join(lines)
             OUT.parent.mkdir(parents=True, exist_ok=True)
             OUT.write_text(report, encoding="utf-8")
