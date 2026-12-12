@@ -20,13 +20,14 @@ on:
     - cron: "*/5 1-7 * * 1-5"
 concurrency:
   group: a-share-market-scan-v2
-  cancel-in-progress: true
+  cancel-in-progress: false
 permissions:
   contents: write
   pages: write
   id-token: write
 jobs:
   probe-tencent:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,7 +56,9 @@ jobs:
         run: python scanner.py
       - name: Add Beijing Stock Exchange universe and live quotes
         run: python scripts/enrich_bse.py
-      - name: Enrich Tencent volume ratio, adjusted daily trend and industry data
+      - name: Enrich Tencent volume ratio and reuse daily deep-research cache
+        env:
+          SKIP_BAOSTOCK: "1"
         run: python scripts/enrich_research.py
       - name: Build static dashboard
         run: python scripts/build_dashboard.py
