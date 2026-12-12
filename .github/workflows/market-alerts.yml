@@ -1,10 +1,12 @@
 name: A-share timed alerts
 on:
   schedule:
-    # Start premarket news collection before 09:00 China time.
+    # Weekday premarket: 08:55 China time.
     - cron: "55 0 * * 1-5"
-    # Five-minute news checks and 09:25 auction check during China market hours.
+    # Weekday intraday news checks and auction trigger window.
     - cron: "*/5 1-7 * * 1-5"
+    # Weekend news monitoring: every 30 minutes, 08:00-22:00 China time.
+    - cron: "*/30 0-14 * * 0,6"
   workflow_dispatch:
 permissions:
   contents: write
@@ -19,23 +21,23 @@ jobs:
           python-version: "3.11"
       - name: Install public news dependencies
         run: pip install akshare pandas requests
-      - name: Generate premarket analysis and monitor breaking news
+      - name: Generate premarket or weekend news brief and monitor important news
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
         run: python scripts/news_monitor.py
-      - name: Persist news deduplication state and premarket brief
+      - name: Persist news state and brief
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/news_seen.json
           if [ -f docs/news_latest.md ]; then git add docs/news_latest.md; fi
-          git diff --cached --quiet || git commit -m "chore: save premarket brief and news alert state"
+          git diff --cached --quiet || git commit -m "chore: save news alert state and brief"
           git pull --rebase origin main
           git push
 
   auction-alert:
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' && github.event.schedule == '*/5 1-7 * * 1-5'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
