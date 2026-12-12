@@ -5,7 +5,13 @@ on:
     branches: [main]
     paths:
       - "scanner.py"
-      - "scripts/**"
+      - "scripts/balanced_scoring.py"
+      - "scripts/build_dashboard.py"
+      - "scripts/enrich_bse.py"
+      - "scripts/enrich_research.py"
+      - "scripts/probe_tencent_quotes.py"
+      - "scripts/send_ntfy_alerts.py"
+      - "scripts/strategy_review.py"
       - "requirements.txt"
       - "tests/**"
       - ".github/workflows/market-scan.yml"
