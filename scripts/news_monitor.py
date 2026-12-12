@@ -1,75 +1,160 @@
-import hashlib, json, os
+import hashlib
+import json
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
 import pandas as pd
 import requests
 
-CN=timezone(timedelta(hours=8))
-STATE=Path("data/news_seen.json")
-OUT=Path("docs/news_latest.md")
-POS=("政策支持","中标","重大合同","业绩预增","回购","增持","产品涨价","获批","订单增长")
-NEG=("立案调查","监管处罚","退市","重大亏损","业绩预亏","减持","停产","事故","债务违约","爆雷","重大诉讼","处罚")
-HIGH=("国务院","证监会","央行","金融监管总局","交易所","降准","降息","关税","制裁","战争","地震","爆炸","立案调查","退市","债务违约")
+CN = timezone(timedelta(hours=8))
+STATE = Path("data/news_seen.json")
+OUT = Path("docs/news_latest.md")
+
+# Broad event vocabulary: classify by event type, then retain the original headline
+# so that keyword matches are clues for review, never an automatic buy/sell signal.
+RISK = (
+    "立案调查", "监管处罚", "行政处罚", "退市", "重大亏损", "业绩预亏",
+    "业绩下修", "减持", "质押爆仓", "停产", "停业", "事故", "债务违约",
+    "债务逾期", "破产重整", "重大诉讼", "被执行", "监管问询", "财务造假",
+    "产品召回", "安全事故", "出口限制", "制裁", "关税上调"
+)
+CATALYST = (
+    "政策支持", "政策发布", "政策出台", "实施方案", "行动方案", "专项债",
+    "重大项目", "中标", "重大合同", "战略合作", "订单", "业绩预增",
+    "业绩大增", "扭亏为盈", "回购", "增持", "产品涨价", "提价", "获批",
+    "注册获批", "投产", "扩产", "产能", "技术突破", "新产品", "创新药",
+    "商业航天", "人工智能", "算力", "半导体", "机器人", "低空经济",
+    "电网投资", "储能", "核电", "并购重组", "资产注入"
+)
+MAJOR = (
+    "中央经济工作会议", "政治局会议", "国务院常务会议", "国务院",
+    "全国金融系统工作会议", "证监会", "央行", "中国人民银行",
+    "金融监管总局", "财政部", "发改委", "工信部", "商务部",
+    "国家能源局", "国家数据局", "交易所", "沪深北交易所",
+    "降准", "降息", "货币政策", "财政政策", "资本市场", "稳市机制",
+    "房地产政策", "产业规划", "五年规划", "监管规则", "指数调整",
+    "关税", "贸易限制", "战争", "地缘政治", "原油", "汇率"
+)
 
 def fetch():
+    """Fetch CLS public flash headlines; fail loudly instead of reporting zero news."""
     import akshare as ak
-    df=ak.stock_info_global_cls()
-    if df is None or df.empty: raise RuntimeError("财联社公开电报接口无数据")
-    items=[]
-    for _,row in df.iterrows():
-        d={str(k):str(v).strip() for k,v in row.items() if pd.notna(v)}
-        title=next((v for k,v in d.items() if any(w in k for w in ("标题","title"))),"")
-        content=next((v for k,v in d.items() if any(w in k for w in ("内容","content","摘要"))),"")
-        stamp=next((v for k,v in d.items() if any(w in k for w in ("时间","日期","time"))),"")
-        link=next((v for k,v in d.items() if "链接" in k or "url" in k.lower()),"")
+    df = ak.stock_info_global_cls()
+    if df is None or df.empty:
+        raise RuntimeError("财联社公开电报接口返回空数据；本轮不能判断为无重要消息")
+    items = []
+    for _, row in df.iterrows():
+        d = {str(k): str(v).strip() for k, v in row.items() if pd.notna(v)}
+        title = next((v for k, v in d.items() if any(w in k.lower() for w in ("标题", "title"))), "")
+        content = next((v for k, v in d.items() if any(w in k.lower() for w in ("内容", "content", "摘要"))), "")
+        stamp = next((v for k, v in d.items() if any(w in k.lower() for w in ("时间", "日期", "time"))), "")
+        link = next((v for k, v in d.items() if "链接" in k or "url" in k.lower()), "")
         if not title:
-            vals=[v for v in d.values() if v and not v.startswith("http")]
-            title=vals[0] if vals else ""
-            content=" ".join(vals[1:])
-        if title: items.append({"时间":stamp,"标题":title[:300],"内容":content[:1000],"链接":link})
-    if not items: raise RuntimeError("新闻接口字段无法解析")
-    return items[:250]
+            vals = [v for v in d.values() if v and not v.startswith("http")]
+            title = vals[0] if vals else ""
+            content = " ".join(vals[1:])
+        if title:
+            items.append({"时间": stamp, "标题": title[:300], "内容": content[:1200], "链接": link})
+    if not items:
+        raise RuntimeError("财联社接口有返回但无法解析标题字段；本轮不能报无消息")
+    return items[:300]
 
-def push(topic,server,title,body):
-    if not topic: print("未配置NTFY_TOPIC，消息仅写入运行日志/看板"); return False
-    r=requests.post(f"{server}/{topic}",data=body.encode(),headers={"Title":title.encode(),"Priority":"high","Tags":"newspaper,warning"},timeout=20)
-    r.raise_for_status(); return True
+def classify(item):
+    text = item["标题"] + " " + item["内容"]
+    risk = [w for w in RISK if w in text]
+    catalyst = [w for w in CATALYST if w in text]
+    major = [w for w in MAJOR if w in text]
+    if risk:
+        category, hits = "风险消息", risk
+    elif catalyst:
+        category, hits = "机会催化线索", catalyst
+    elif major:
+        category, hits = "重要政策/宏观消息", major
+    else:
+        category, hits = "普通资讯", []
+    item["类别"] = category
+    item["触发词"] = "、".join(hits[:5])
+    return item
+
+def push(topic, server, title, body):
+    if not topic:
+        print("未配置NTFY_TOPIC：本轮只写看板和运行日志，未推送")
+        return False
+    response = requests.post(
+        f"{server}/{topic}", data=body.encode(),
+        headers={"Title": title.encode(), "Priority": "high", "Tags": "newspaper,chart_with_upwards_trend"},
+        timeout=25
+    )
+    response.raise_for_status()
+    return True
 
 def main():
-    now=datetime.now(CN); items=fetch()
-    for x in items:
-        t=x["标题"]+" "+x["内容"]
-        neg=[k for k in NEG if k in t]; pos=[k for k in POS if k in t]; high=[k for k in HIGH if k in t]
-        x["类别"]="风险" if neg else ("机会线索" if pos else ("重大消息待研判" if high else "普通资讯"))
-        x["触发词"]="、".join((neg or pos or high)[:4])
-    STATE.parent.mkdir(parents=True,exist_ok=True)
-    state=json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
-    cutoff=(now-timedelta(days=3)).strftime("%Y-%m-%d")
-    state={k:v for k,v in state.items() if str(v)>=cutoff}
-    topic=os.getenv("NTFY_TOPIC","").strip(); server=(os.getenv("NTFY_SERVER") or "https://ntfy.sh").rstrip("/")
-    prekey="premarket:"+now.strftime("%Y-%m-%d")
-    premarket=((now.hour==8 and now.minute>=55) or (now.hour==9 and now.minute<=7)) and state.get(prekey)!="sent"
-    if premarket:
-        risks=sum(x["类别"]=="风险" for x in items); opps=sum(x["类别"]=="机会线索" for x in items)
-        highn=sum(x["类别"]=="重大消息待研判" for x in items)
-        stance="消息偏谨慎：风险线索多于机会线索" if risks>opps else ("消息偏积极：机会线索多于风险线索" if opps>risks else "消息面暂时均衡：等待开盘验证")
-        selected=[x for x in items if x["类别"]!="普通资讯"][:25]
-        lines=[f"# A股盘前分析与预测｜{now:%Y-%m-%d %H:%M}（北京时间）","",f"## 消息面温度：{stance}",f"- 风险线索：{risks}条；机会线索：{opps}条；重大待研判：{highn}条。","- 该判断仅统计当前公开电报关键词命中，不等于市场涨跌概率。","- 开盘观察：关注沪深主要指数开盘方向、上涨/下跌家数、成交额变化及领涨行业持续性。","- 若指数走弱且下跌家数扩散，优先防守；若量价配合且行业扩散，再观察机会。","- 未经核实传闻不纳入机会判断，重大公司消息需核对交易所公告。","","## 重点消息"]
-        for x in selected: lines.append(f"- **{x['类别']}**｜{x['时间']}｜{x['标题']}｜{x['链接']}")
-        if not selected: lines.append("- 暂无命中关键词的高相关消息；不代表没有重要消息。")
-        OUT.parent.mkdir(parents=True,exist_ok=True); OUT.write_text("\n".join(lines),encoding="utf-8")
-        push(topic,server,f"A股09:00盘前分析｜{now:%m-%d}","\n".join(lines))
-        state[prekey]="sent"
-    alerts=[]
-    for x in items:
-        if x["类别"]=="普通资讯" or not x["触发词"]: continue
-        key=hashlib.sha256((x["时间"]+"|"+x["标题"]+"|"+x["内容"][:100]).encode()).hexdigest()
-        if key not in state: alerts.append(x); state[key]=now.strftime("%Y-%m-%d")
-    alerts=alerts[:10]
+    now = datetime.now(CN)
+    items = [classify(x) for x in fetch()]
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    state = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
+    cutoff = (now - timedelta(days=4)).strftime("%Y-%m-%d")
+    state = {k: v for k, v in state.items() if str(v) >= cutoff}
+    topic = os.getenv("NTFY_TOPIC", "").strip()
+    server = (os.getenv("NTFY_SERVER") or "https://ntfy.sh").rstrip("/")
+
+    is_weekend = now.weekday() >= 5
+    prekey = "premarket:" + now.strftime("%Y-%m-%d")
+    premarket = (not is_weekend and ((now.hour == 8 and now.minute >= 55) or (now.hour == 9 and now.minute <= 7))
+                 and state.get(prekey) != "sent")
+    digest_key = "weekend_digest:" + now.strftime("%Y-%m-%d")
+    weekend_digest = is_weekend and now.hour >= 19 and state.get(digest_key) != "sent"
+
+    important = [x for x in items if x["类别"] != "普通资讯"]
+    risks = [x for x in items if x["类别"] == "风险消息"]
+    catalysts = [x for x in items if x["类别"] == "机会催化线索"]
+    policy = [x for x in items if x["类别"] == "重要政策/宏观消息"]
+
+    if premarket or weekend_digest:
+        heading = "周末重要消息汇总" if weekend_digest else "A股盘前消息与市场观察"
+        lines = [
+            f"# {heading}｜{now:%Y-%m-%d %H:%M}（北京时间）",
+            f"- 本轮抓取：财联社公开电报 {len(items)} 条；重要消息线索 {len(important)} 条。",
+            f"- 分类：风险 {len(risks)} 条、机会催化 {len(catalysts)} 条、政策/宏观 {len(policy)} 条。",
+            "- 说明：关键词仅用于筛选线索；每条消息仍需核实来源、发布时间、影响范围及是否已被市场消化。",
+            "", "## 重点消息"
+        ]
+        for x in important[:35]:
+            lines.append(f"- **{x['类别']}**｜{x['时间']}｜{x['标题']}｜触发词：{x['触发词']}｜{x['链接']}")
+        if not important:
+            lines.append("- 本轮接口正常，抓取到资讯，但没有筛出符合当前重要性规则的消息；这不等于全网没有重要消息。")
+        if weekend_digest:
+            lines += ["", "## 下个交易日重点观察", "- 核对政策/监管原文与上市公司公告。", "- 观察受影响行业是否出现板块联动、竞价量价确认；消息本身不直接构成交易信号。"]
+        OUT.parent.mkdir(parents=True, exist_ok=True)
+        OUT.write_text("\n".join(lines), encoding="utf-8")
+        title = f"A股{heading}｜{now:%m-%d}"
+        pushed = push(topic, server, title, "\n".join(lines))
+        if weekend_digest:
+            state[digest_key] = "sent"
+        if premarket:
+            state[prekey] = "sent"
+        print(f"{heading}生成；推送成功={pushed}；重要线索={len(important)}")
+
+    alerts = []
+    for x in important:
+        key = hashlib.sha256((x["时间"] + "|" + x["标题"] + "|" + x["内容"][:150]).encode()).hexdigest()
+        if key not in state:
+            alerts.append(x)
+            state[key] = now.strftime("%Y-%m-%d")
+    alerts = alerts[:12]
     if alerts:
-        body="\n\n".join(f"{x['类别']}｜{x['时间']}\n{x['标题']}\n{x['内容'][:350]}\n原文：{x['链接']}" for x in alerts)
-        if push(topic,server,f"A股盘中突发消息｜{len(alerts)}条",body): print(f"盘中突发消息推送成功：{len(alerts)}条")
-    else: print("本轮没有新增关键词命中消息")
-    STATE.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding="utf-8")
-    print(f"新闻扫描完成：{len(items)}条；盘前窗口={premarket}")
-if __name__=="__main__": main()
+        body = "\n\n".join(
+            f"{x['类别']}｜{x['时间']}\n{x['标题']}\n{x['内容'][:450]}\n触发词：{x['触发词']}\n原文：{x['链接']}"
+            for x in alerts
+        )
+        pushed = push(topic, server, f"A股重要消息提醒｜{len(alerts)}条", body)
+        print(f"新增重要消息={len(alerts)}；推送成功={pushed}")
+    else:
+        print("本轮无新增重要消息；接口抓取成功，不等于全网无消息")
+
+    STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"新闻扫描完成：来源=财联社公开电报，抓取={len(items)}条，周末={is_weekend}，盘前={premarket}，周末摘要={weekend_digest}")
+
+if __name__ == "__main__":
+    main()
