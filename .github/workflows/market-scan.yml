@@ -22,7 +22,7 @@ on:
     - cron: "*/5 1-7 * * 1-5"
 concurrency:
   group: a-share-market-scan-v2
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 permissions:
   contents: write
   pages: write
