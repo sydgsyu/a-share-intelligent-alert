@@ -280,13 +280,16 @@ def main():
     valid_industry = df["所属行业"].astype(str).str.strip().ne("")
     df["行业样本数"] = pd.NA
     df["行业样本平均涨跌幅%"] = pd.NA
+    df["行业上涨占比%"] = pd.NA
     if valid_industry.any():
         grouped = df.loc[valid_industry].groupby("所属行业")
         df.loc[valid_industry, "行业样本数"] = grouped["代码"].transform("count").to_numpy()
         sector_change = pd.to_numeric(df.loc[valid_industry, "涨跌幅%"], errors="coerce")
-        df.loc[valid_industry, "行业样本平均涨跌幅%"] = sector_change.groupby(
-            df.loc[valid_industry, "所属行业"]
-        ).transform("mean").round(3).to_numpy()
+        sector_groups = sector_change.groupby(df.loc[valid_industry, "所属行业"])
+        df.loc[valid_industry, "行业样本平均涨跌幅%"] = sector_groups.transform("mean").round(3).to_numpy()
+        df.loc[valid_industry, "行业上涨占比%"] = sector_groups.transform(
+            lambda values: (values > 0).mean() * 100
+        ).round(1).to_numpy()
     df = df.drop(columns=["_成交额排序"], errors="ignore")
     # Replace the legacy labels with the balanced model, retaining old labels for audit.
     df = apply_balanced_scores(df)
