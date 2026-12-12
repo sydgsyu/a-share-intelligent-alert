@@ -30,5 +30,14 @@ jobs:
           if [ -f data/research_cache.csv ]; then git add data/research_cache.csv; fi
           git diff --cached --quiet && exit 0
           git commit -m "chore: refresh daily deep research cache"
-          git pull --rebase origin main
-          git push
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase origin main
+            if git push; then
+              echo "GitHub state push succeeded"
+              exit 0
+            fi
+            echo "Remote branch advanced; retrying push ($attempt/5)"
+            sleep 2
+          done
+          echo "Unable to push state after 5 attempts"
+          exit 1
