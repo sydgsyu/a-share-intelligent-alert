@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""US market/news monitor. Free public feeds; Yahoo chart endpoint is unofficial."""
+import hashlib, json, os, re, sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import quote_plus
+from zoneinfo import ZoneInfo
+import requests
+import xml.etree.ElementTree as ET
+
+SG = ZoneInfo("Asia/Singapore")
+NY = ZoneInfo("America/New_York")
+STATE_PATH = Path("data/us_market_state.json")
+OUT = Path("docs/us_market_latest.md")
+TOPIC = os.getenv("NTFY_TOPIC", "").strip()
+SERVER = (os.getenv("NTFY_SERVER") or "https://ntfy.sh").rstrip("/")
+UA = {"User-Agent": "Mozilla/5.0 (compatible; USMarketMonitor/1.0; +https://github.com/sydgsyu/a-share-intelligent-alert)"}
+SYMBOLS = {
+    "^DJI": "道琼斯工业指数", "^IXIC": "纳斯达克综合指数", "^GSPC": "标普500",
+    "AAPL": "苹果", "MSFT": "微软", "NVDA": "英伟达", "AMZN": "亚马逊",
+    "GOOGL": "谷歌A", "META": "Meta", "TSLA": "特斯拉"
+}
+INDEX = {"^DJI", "^IXIC", "^GSPC"}
+NEWS_QUERIES = [
+    '"Wall Street" OR "Federal Reserve" OR Fed OR Treasury OR inflation OR tariffs',
+    'Bloomberg OR Reuters OR CNBC OR "Wall Street Journal" markets stocks',
+    'US economy policy White House Congress regulation markets',
+    'artificial intelligence chips semiconductor technology stocks',
+]
+KEYWORDS = re.compile(
+    r'\b(federal reserve|fed|fomc|interest rate|inflation|cpi|ppi|jobs report|'
+    r'treasury|yield|tariff|sanction|white house|congress|sec |antitrust|'
+    r'wall street|goldman|jpmorgan|morgan stanley|bank of america|citigroup|'
+    r'blackrock|vanguard|hedge fund|institutional|earnings|guidance|layoff|'
+    r'acquisition|merger|chip|semiconductor|artificial intelligence|nvidia|'
+    r'apple|microsoft|amazon|alphabet|google|meta|tesla|dow|nasdaq|s&p 500)\b',
+    re.I
+)
+IMPORTANT = re.compile(
+    r'federal reserve|fed |fomc|rate decision|inflation|cpi|ppi|payroll|'
+    r'tariff|sanction|executive order|antitrust|sec |investigation|lawsuit|'
+    r'earnings|guidance|outlook|acquisition|merger|contract|export control|'
+    r'chip|semiconductor|ai |artificial intelligence|downgrade|upgrade|'
+    r'price target|bank|liquidity|default|restructur|geopolit|war|oil shock',
+    re.I
+)
+
+def get_state():
+    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        return json.loads(STATE_PATH.read_text("utf-8"))
+    except Exception:
+        return {"seen": {}}
+
+def save_state(state):
+    state["seen"] = dict(list(state.get("seen", {}).items())[-1800:])
+    STATE_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+
+def push(title, body, priority="high"):
+    if not TOPIC:
+        print("NTFY_TOPIC 未配置，未发送手机推送")
+        return False
+    r = requests.post(f"{SERVER}/{TOPIC}", data=body.encode("utf-8"),
+        headers={"Title": title.encode("utf-8"), "Priority": priority,
+                 "Tags": "chart_with_upwards_trend,us"}, timeout=25)
+    r.raise_for_status()
+    return True
+
+def parse_feed(url, source):
+    try:
+        r = requests.get(url, headers=UA, timeout=20)
+        r.raise_for_status()
+        root = ET.fromstring(r.content)
+        rows = []
+        for item in root.findall(".//item"):
+            title = (item.findtext("title") or "").strip()
+            link = (item.findtext("link") or "").strip()
+            desc = re.sub(r"<[^>]+>", " ", item.findtext("description") or "")
+            pub = (item.findtext("pubDate") or "").strip()
+            if title:
+                rows.append({"title": title[:400], "link": link, "summary": re.sub(r"\s+", " ", desc)[:700],
+                             "published": pub, "source": source})
+        return rows, "成功"
+    except Exception as e:
+        return [], f"失败 {type(e).__name__}: {str(e)[:100]}"
+
+def fetch_news():
+    feeds = [
+        ("Yahoo财经头条", "https://news.yahoo.com/rss/topstories"),
+        ("美联储官方", "https://www.federalreserve.gov/feeds/press_all.xml"),
+        ("美国SEC公告", "https://www.sec.gov/news/pressreleases.rss"),
+    ]
+    for symbol in ("^DJI", "^IXIC", "^GSPC", "AAPL,MSFT,NVDA,AMZN,GOOGL,META,TSLA"):
+        feeds.append(("Yahoo个股/指数新闻", f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={quote_plus(symbol)}&region=US&lang=en-US"))
+    for q in NEWS_QUERIES:
+        url = "https://news.google.com/rss/search?q=" + quote_plus(q) + "&hl=en-US&gl=US&ceid=US:en"
+        feeds.append(("Google新闻聚合", url))
+    all_items, statuses = [], []
+    for source, url in feeds:
+        rows, status = parse_feed(url, source)
+        all_items.extend(rows)
+        statuses.append(f"{source}:{status}")
+    unique = {}
+    for x in all_items:
+        key = hashlib.sha256((x["title"].lower().strip()).encode()).hexdigest()
+        unique.setdefault(key, x)
+    return list(unique.values()), statuses
+
+def fetch_quote(symbol):
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{quote_plus(symbol)}"
+    r = requests.get(url, params={"range":"1d","interval":"5m"}, headers=UA, timeout=20)
+    r.raise_for_status()
+    payload = r.json()["chart"]
+    if payload.get("error") or not payload.get("result"):
+        raise RuntimeError(str(payload.get("error") or "无行情数据"))
+    result = payload["result"][0]
+    meta = result.get("meta", {})
+    timestamps = result.get("timestamp") or []
+    quote = (result.get("indicators", {}).get("quote") or [{}])[0]
+    closes, volumes = quote.get("close") or [], quote.get("volume") or []
+    bars = []
+    for i, ts in enumerate(timestamps):
+        if i < len(closes) and closes[i] is not None:
+            bars.append((int(ts), float(closes[i]), volumes[i] if i < len(volumes) else None))
+    if not bars:
+        raise RuntimeError("无有效5分钟K线")
+    price = float(meta.get("regularMarketPrice") or bars[-1][1])
+    prev = meta.get("chartPreviousClose") or meta.get("previousClose")
+    if not prev:
+        prev = meta.get("regularMarketPreviousClose")
+    if not prev:
+        raise RuntimeError("缺少昨收基准")
+    prev = float(prev)
+    last_ts, last_close, last_vol = bars[-1]
+    prev_bar = bars[-2][1] if len(bars) > 1 else last_close
+    return {"symbol":symbol,"name":SYMBOLS[symbol],"price":price,"prev":prev,
+            "day_pct":(price/prev-1)*100,"bar_pct":(last_close/prev_bar-1)*100 if prev_bar else 0,
+            "timestamp":last_ts,"volume":last_vol,"bars":len(bars)}
+
+def market_quotes():
+    results, errors = {}, []
+    for s in SYMBOLS:
+        try:
+            results[s] = fetch_quote(s)
+        except Exception as e:
+            errors.append(f"{SYMBOLS[s]}({s}): {type(e).__name__} {str(e)[:100]}")
+    return results, errors
+
+def fmt_quote(q):
+    return f"{q['name']}（{q['symbol']}）：{q['price']:,.2f}，日涨跌 {q['day_pct']:+.2f}%"
+
+def classify_news(items):
+    selected = []
+    for x in items:
+        text = x["title"] + " " + x["summary"]
+        if IMPORTANT.search(text) and KEYWORDS.search(text):
+            selected.append(x)
+    return selected
+
+def main():
+    now = datetime.now(SG)
+    ny_now = now.astimezone(NY)
+    state = get_state()
+    news, feed_status = fetch_news()
+    important = classify_news(news)
+    new_news = []
+    for item in important:
+        key = hashlib.sha256(item["title"].lower().strip().encode()).hexdigest()
+        if key not in state["seen"]:
+            new_news.append((key, item))
+    # Push up to 8 per polling cycle to avoid flooding; remaining items stay eligible next run.
+    for key, item in new_news[:8]:
+        body = (f"来源：{item['source']}\n发布时间：{item['published'] or '来源未提供'}\n"
+                f"标题：{item['title']}\n摘要：{item['summary']}\n原文：{item['link']}\n"
+                "提示：新闻需核验原文、事实状态及市场是否已提前反映，不构成交易指令。")
+        pushed = push("美国重要新闻｜华尔街动态", body)
+        if pushed:
+            state["seen"][key] = now.isoformat()
+    print(f"新闻抓取 {len(news)} 条，筛出重要线索 {len(important)} 条，新消息 {len(new_news)} 条")
+
+    # Price polling only during the US regular session; quote endpoint is unofficial and may be delayed.
+    quotes, quote_errors = {}, []
+    in_session = ny_now.weekday() < 5 and (ny_now.hour > 9 or (ny_now.hour == 9 and ny_now.minute >= 30)) and ny_now.hour < 16
+    if in_session:
+        quotes, quote_errors = market_quotes()
+        alerts = []
+        for s, q in quotes.items():
+            threshold = 0.55 if s in INDEX else 1.35
+            if abs(q["bar_pct"]) >= threshold:
+                event_key = f"move:{s}:{int(q['timestamp'])}"
+                if event_key not in state["seen"]:
+                    direction = "快速拉升" if q["bar_pct"] > 0 else "快速下挫"
+                    alerts.append((event_key, f"{q['name']}出现{direction}：最近5分钟约 {q['bar_pct']:+.2f}%；日内 {q['day_pct']:+.2f}%；价格 {q['price']:.2f}。行情时间 {datetime.fromtimestamp(q['timestamp'], NY).strftime('%Y-%m-%d %H:%M %Z')}。"))
+        if alerts:
+            body = "美股盘中异动（5分钟K线监测，免费行情源可能延迟）\n\n" + "\n\n".join(x[1] for x in alerts)
+            if push("美股盘中异动提醒", body):
+                for key, _ in alerts:
+                    state["seen"][key] = now.isoformat()
+        print(f"盘中行情成功 {len(quotes)}/{len(SYMBOLS)}；异动 {len(alerts) if in_session else 0}")
+    else:
+        print(f"当前非美股常规交易时段：纽约时间 {ny_now:%Y-%m-%d %H:%M %Z}，跳过行情异动扫描")
+
+    # Full summaries at 08:00 and 20:00 Singapore time; every-5-minute cron invokes this gate.
+    summary_kind = None
+    if now.minute < 5 and now.hour == 8:
+        summary_kind = "早间美股全景总结"
+    elif now.minute < 5 and now.hour == 20:
+        summary_kind = "晚间美股全景总结"
+    if summary_kind:
+        quotes, quote_errors = market_quotes()
+        lines = [f"# {summary_kind}", f"生成时间：{now:%Y-%m-%d %H:%M}（新加坡时间）",
+                 f"纽约时间：{ny_now:%Y-%m-%d %H:%M %Z}", "",
+                 "## 三大指数与七姐妹行情（免费行情接口，可能延迟；以接口时间为准）"]
+        if quotes:
+            lines.extend(fmt_quote(q) + f"；行情时间 {datetime.fromtimestamp(q['timestamp'], NY):%m-%d %H:%M %Z}" for q in quotes.values())
+        else:
+            lines.append("本轮未取得可用行情；不以旧数据填充。")
+        lines += ["", "## 美国与华尔街重要新闻"]
+        for x in important[:30]:
+            lines.append(f"- [{x['source']}] {x['published']}｜{x['title']}｜{x['link']}")
+        if not important:
+            lines.append("- 本轮新闻源未筛出重要线索；不代表全网没有重大消息。")
+        lines += ["", "## 数据源运行状态", "- " + "；".join(feed_status),
+                  "- 行情异常：" + ("；".join(quote_errors) if quote_errors else "无"),
+                  "- 说明：新闻为多源公开RSS聚合；行情来自Yahoo Finance非官方Chart接口，可能延迟或限流；不等同交易所逐笔实时行情。"]
+        report = "\n".join(lines)
+        OUT.parent.mkdir(parents=True, exist_ok=True)
+        OUT.write_text(report, encoding="utf-8")
+        summary_key = f"summary:{summary_kind}:{now:%Y-%m-%d}"
+        if summary_key not in state["seen"]:
+            if push(summary_kind, report):
+                state["seen"][summary_key] = now.isoformat()
+        print(f"{summary_kind}生成")
+    save_state(state)
+    print(f"完成：SGT={now:%Y-%m-%d %H:%M:%S}；NY={ny_now:%Y-%m-%d %H:%M:%S %Z}；推送主题配置={'是' if TOPIC else '否'}")
+
+if __name__ == "__main__":
+    main()
