@@ -202,7 +202,7 @@ def main():
     for key, item in new_news[:8]:
         body = (f"消息来源：{item['source']}\n发布时间：{item['published'] or '来源未提供'}\n"
                 f"中文标题：{translate_zh(item['title'])}\n中文摘要：{translate_zh(item['summary'])}\n"
-                f"原文标题：{item['title']}\n原文链接：{item['link']}\n"
+                f"原文链接：{item['link']}\n"
                 "核验提示：以官方原文为准，区分已确认事实与市场传闻，并关注市场是否已提前反映。")
         pushed = push("美国重要新闻｜华尔街动态", body)
         if pushed:
