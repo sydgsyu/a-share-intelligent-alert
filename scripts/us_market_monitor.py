@@ -108,7 +108,7 @@ def fetch_news():
 
 def fetch_quote(symbol):
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{quote_plus(symbol)}"
-    r = requests.get(url, params={"range":"1d","interval":"5m"}, headers=UA, timeout=20)
+    r = requests.get(url, params={"range":"5d","interval":"5m"}, headers=UA, timeout=20)
     r.raise_for_status()
     payload = r.json()["chart"]
     if payload.get("error") or not payload.get("result"):
