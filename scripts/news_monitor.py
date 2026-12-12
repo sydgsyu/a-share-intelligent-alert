@@ -118,7 +118,8 @@ def push(topic, server, title, body):
 
 def main():
     now = datetime.now(CN)
-    items_raw, source_status = fetch()\n    items = [classify(x) for x in items_raw]
+    items_raw, source_status = fetch()
+    items = [classify(x) for x in items_raw]
     STATE.parent.mkdir(parents=True, exist_ok=True)
     state = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
     cutoff = (now - timedelta(days=4)).strftime("%Y-%m-%d")
