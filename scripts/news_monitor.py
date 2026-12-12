@@ -131,16 +131,14 @@ def main():
     prekey = "premarket:" + now.strftime("%Y-%m-%d")
     premarket = (not is_weekend and ((now.hour == 8 and now.minute >= 55) or (now.hour == 9 and now.minute <= 7))
                  and state.get(prekey) != "sent")
-    digest_key = "weekend_digest:" + now.strftime("%Y-%m-%d")
-    weekend_digest = is_weekend and now.hour >= 19 and state.get(digest_key) != "sent"
 
     important = [x for x in items if x["类别"] != "普通资讯"]
     risks = [x for x in items if x["类别"] == "风险消息"]
     catalysts = [x for x in items if x["类别"] == "机会催化线索"]
     policy = [x for x in items if x["类别"] == "重要政策/宏观消息"]
 
-    if premarket or weekend_digest:
-        heading = "周末重要消息汇总" if weekend_digest else "A股盘前消息与市场观察"
+    if premarket:
+        heading = "A股盘前消息与市场观察"
         lines = [
             f"# {heading}｜{now:%Y-%m-%d %H:%M}（北京时间）",
             f"- 本轮去重后资讯：{len(items)} 条；重要消息线索 {len(important)} 条。",
@@ -153,14 +151,10 @@ def main():
             lines.append(f"- **{x['类别']}**｜{x['时间']}｜{x['标题']}｜触发词：{x['触发词']}｜{x['链接']}")
         if not important:
             lines.append("- 本轮接口正常，抓取到资讯，但没有筛出符合当前重要性规则的消息；这不等于全网没有重要消息。")
-        if weekend_digest:
-            lines += ["", "## 下个交易日重点观察", "- 核对政策/监管原文与上市公司公告。", "- 观察受影响行业是否出现板块联动、竞价量价确认；消息本身不直接构成交易信号。"]
         OUT.parent.mkdir(parents=True, exist_ok=True)
         OUT.write_text("\n".join(lines), encoding="utf-8")
         title = f"A股{heading}｜{now:%m-%d}"
         pushed = push(topic, server, title, "\n".join(lines))
-        if weekend_digest:
-            state[digest_key] = "sent"
         if premarket:
             state[prekey] = "sent"
         print(f"{heading}生成；推送成功={pushed}；重要线索={len(important)}")
@@ -183,7 +177,7 @@ def main():
         print("本轮无新增重要消息；接口抓取成功，不等于全网无消息")
 
     STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"新闻扫描完成：多源去重={len(items)}条；数据源=" + "；".join(f"{k}:{v}" for k, v in source_status.items()) + f"；周末={is_weekend}，盘前={premarket}，周末摘要={weekend_digest}")
+    print(f"新闻扫描完成：多源去重={len(items)}条；数据源=" + "；".join(f"{k}:{v}" for k, v in source_status.items()) + f"；周末={is_weekend}，盘前={premarket}，实时监控模式={True}")
 
 if __name__ == "__main__":
     main()
