@@ -185,6 +185,48 @@ def market_quotes():
 def fmt_quote(q):
     return f"{q['name']}（{q['symbol']}）：开盘 {q['open']:,.2f}，最新/收盘 {q['close']:,.2f}，现价 {q['price']:,.2f}，日涨跌 {q['day_pct']:+.2f}%"
 
+def market_session_event(ny_now):
+    """Return one scheduled snapshot window; GitHub's 5-minute heartbeat drives it."""
+    if ny_now.weekday() >= 5:
+        return None
+    minute_of_day = ny_now.hour * 60 + ny_now.minute
+    if 9 * 60 + 35 <= minute_of_day < 9 * 60 + 50:
+        return "open"
+    if 16 * 60 + 5 <= minute_of_day < 16 * 60 + 20:
+        return "close"
+    return None
+
+def build_market_snapshot(kind, quotes, errors, now, ny_now):
+    label = "美股开盘行情" if kind == "open" else "美股收盘行情"
+    lines = [
+        f"# {label}",
+        f"推送时间：{now:%Y-%m-%d %H:%M}（新加坡时间）",
+        f"纽约时间：{ny_now:%Y-%m-%d %H:%M %Z}",
+        "",
+        "## 三大指数",
+    ]
+    for symbol in ("^DJI", "^IXIC", "^GSPC"):
+        q = quotes.get(symbol)
+        if q:
+            lines.append(fmt_quote(q) + f"；行情时间 {datetime.fromtimestamp(q['timestamp'], NY):%Y-%m-%d %H:%M %Z}")
+        else:
+            lines.append(f"{SYMBOLS[symbol]}：本次未取得有效行情")
+    lines += ["", "## 七姐妹"]
+    for symbol in ("AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA"):
+        q = quotes.get(symbol)
+        if q:
+            lines.append(fmt_quote(q) + f"；行情时间 {datetime.fromtimestamp(q['timestamp'], NY):%Y-%m-%d %H:%M %Z}")
+        else:
+            lines.append(f"{SYMBOLS[symbol]}：本次未取得有效行情")
+    lines += [
+        "",
+        "## 行情说明",
+        "开盘快照：观察开盘后的首批5分钟行情；收盘快照：观察常规交易时段最后行情。",
+        "数据来自雅虎财经公开行情接口，可能延迟；不是交易所逐笔实时行情。",
+        "行情异常：" + ("；".join(errors) if errors else "无"),
+    ]
+    return label, "\\n".join(lines)
+
 def classify_news(items):
     selected = []
     for x in items:
@@ -248,6 +290,25 @@ def main():
         print(f"盘中行情成功 {len(quotes)}/{len(SYMBOLS)}；异动 {len(alerts) if in_session else 0}")
     else:
         print(f"当前非美股常规交易时段：纽约时间 {ny_now:%Y-%m-%d %H:%M %Z}，跳过行情异动扫描")
+
+    # US market open/close snapshots: run in the first heartbeat window after each event.
+    # 09:35-09:49 ET captures the opening 5-minute bar; 16:05-16:19 ET captures the close.
+    event_kind = market_session_event(ny_now)
+    if event_kind:
+        event_key = f"market-{event_kind}:{ny_now:%Y-%m-%d}"
+        if event_key not in state["seen"]:
+            event_quotes, event_errors = market_quotes()
+            today_quotes = {
+                symbol: q for symbol, q in event_quotes.items()
+                if datetime.fromtimestamp(q["timestamp"], NY).date() == ny_now.date()
+            }
+            label, report = build_market_snapshot(event_kind, today_quotes, event_errors, now, ny_now)
+            if today_quotes:
+                if push(label, report, priority="high"):
+                    state["seen"][event_key] = now.isoformat()
+                    print(f"{label}推送成功：当日有效行情 {len(today_quotes)}/{len(SYMBOLS)}")
+            else:
+                print(f"{label}暂未推送：没有取得纽约当日行情，等待下一次5分钟轮询重试")
 
     # Full summaries at 08:00 and 20:00 Singapore time; every-5-minute cron invokes this gate.
     summary_kind = None
