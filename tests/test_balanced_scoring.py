@@ -28,7 +28,7 @@ class BalancedScoringTests(unittest.TestCase):
         result = apply_balanced_scores(frame).iloc[0]
         self.assertEqual(result["机会数据覆盖率%"], 80)
         self.assertEqual(result["机会等级"], "B机会观察")
-        self.assertEqual(result["信号"], "机会关注")
+        self.assertEqual(result["信号"], "普通观察")
 
     def test_risk_overrides_opportunity_and_keeps_legacy_signal(self):
         frame = pd.DataFrame([{
@@ -95,6 +95,7 @@ class BalancedScoringTests(unittest.TestCase):
         result = apply_balanced_scores(pd.DataFrame(rows))
         candidate = result[result["代码"] == "600399"].iloc[0]
         self.assertTrue(candidate["提前风险信号"])
+        self.assertEqual(candidate["信号"], "风险关注")
         self.assertIn("行业", candidate["提前风险依据"])
 
     def test_leading_opportunity_requires_volume_and_industry_confirmation(self):
@@ -136,7 +137,7 @@ class BalancedScoringTests(unittest.TestCase):
         winner = result[result["代码"]=="600199"].iloc[0]
         self.assertEqual(winner["市场环境"], "系统性偏弱")
         self.assertEqual(winner["机会等级"], "逆势强势观察")
-        self.assertEqual(winner["信号"], "机会关注")
+        self.assertEqual(winner["信号"], "普通观察")
 
     def test_countertrend_candidate_can_be_flagged_without_daily_history(self):
         rows = []
@@ -150,7 +151,7 @@ class BalancedScoringTests(unittest.TestCase):
         result = apply_balanced_scores(pd.DataFrame(rows))
         candidate = result[result["代码"]=="600299"].iloc[0]
         self.assertEqual(candidate["机会等级"], "逆势强势候选")
-        self.assertEqual(candidate["信号"], "机会关注")
+        self.assertEqual(candidate["信号"], "普通观察")
 
 
 if __name__ == "__main__":
