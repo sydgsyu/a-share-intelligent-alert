@@ -86,8 +86,17 @@ jobs:
           if [ -f data/strategy_review.csv ]; then git add data/strategy_review.csv; fi
           if [ -f data/research_cache.csv ]; then git add data/research_cache.csv; fi
           git diff --cached --quiet || git commit -m "chore: update latest market scan"
-          git pull --rebase origin main
-          git push
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase origin main
+            if git push; then
+              echo "GitHub state push succeeded"
+              exit 0
+            fi
+            echo "Remote branch advanced; retrying push ($attempt/5)"
+            sleep 2
+          done
+          echo "Unable to push state after 5 attempts"
+          exit 1
 
 
   news-monitor:
@@ -113,8 +122,17 @@ jobs:
           git add data/news_seen.json
           if [ -f docs/news_latest.md ]; then git add docs/news_latest.md; fi
           git diff --cached --quiet || git commit -m "chore: save news alert state and brief"
-          git pull --rebase origin main
-          git push
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase origin main
+            if git push; then
+              echo "GitHub state push succeeded"
+              exit 0
+            fi
+            echo "Remote branch advanced; retrying push ($attempt/5)"
+            sleep 2
+          done
+          echo "Unable to push state after 5 attempts"
+          exit 1
 
   us-market-monitor:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '*/5 * * * *')
@@ -168,8 +186,17 @@ jobs:
           git add docs/auction_latest.md
           if [ -f data/auction_history.csv ]; then git add data/auction_history.csv; fi
           git diff --cached --quiet || git commit -m "chore: update A-share auction monitor"
-          git pull --rebase origin main
-          git push
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase origin main
+            if git push; then
+              echo "GitHub state push succeeded"
+              exit 0
+            fi
+            echo "Remote branch advanced; retrying push ($attempt/5)"
+            sleep 2
+          done
+          echo "Unable to push state after 5 attempts"
+          exit 1
 
   deep-research:
     needs: scan
@@ -194,8 +221,17 @@ jobs:
           if [ -f data/research_cache.csv ]; then git add data/research_cache.csv; fi
           git diff --cached --quiet && exit 0
           git commit -m "chore: refresh daily deep research cache"
-          git pull --rebase origin main
-          git push
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase origin main
+            if git push; then
+              echo "GitHub state push succeeded"
+              exit 0
+            fi
+            echo "Remote branch advanced; retrying push ($attempt/5)"
+            sleep 2
+          done
+          echo "Unable to push state after 5 attempts"
+          exit 1
 
   deploy-pages:
     needs: scan
