@@ -142,7 +142,8 @@ def main():
         heading = "周末重要消息汇总" if weekend_digest else "A股盘前消息与市场观察"
         lines = [
             f"# {heading}｜{now:%Y-%m-%d %H:%M}（北京时间）",
-            f"- 本轮去重后资讯：{len(items)} 条；重要消息线索 {len(important)} 条。",\n            "- 数据源状态：" + "；".join(f"{k}：{v}" for k, v in source_status.items()),
+            f"- 本轮去重后资讯：{len(items)} 条；重要消息线索 {len(important)} 条。",
+            "- 数据源状态：" + "；".join(f"{k}：{v}" for k, v in source_status.items()),
             f"- 分类：风险 {len(risks)} 条、机会催化 {len(catalysts)} 条、政策/宏观 {len(policy)} 条。",
             "- 说明：关键词仅用于筛选线索；每条消息仍需核实来源、发布时间、影响范围及是否已被市场消化。",
             "", "## 重点消息"
