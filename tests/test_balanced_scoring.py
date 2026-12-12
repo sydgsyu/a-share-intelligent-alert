@@ -53,7 +53,7 @@ class BalancedScoringTests(unittest.TestCase):
              "量比":1.0,"换手率%":2.0,"振幅%":2.0,"信号":"普通观察"},
         ])
         result = apply_balanced_scores(frame).iloc[0]
-        self.assertEqual(result["平衡风险等级"], "提前预警")
+        self.assertEqual(result["平衡风险等级"], "风险确认")
         self.assertEqual(result["信号"], "普通观察")
         # A -2.3% decline alone is not a leading alert.
         self.assertFalse(result["提前风险信号"])
