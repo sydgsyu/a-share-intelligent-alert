@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 import requests
+from news_freshness import filter_fresh_news
 
 CN = timezone(timedelta(hours=8))
 STATE = Path("data/news_seen.json")
@@ -152,6 +153,10 @@ def push(topic, server, title, body):
 def main():
     now = datetime.now(CN)
     items_raw, source_status = fetch()
+    items_raw, stale_count, unknown_time_count = filter_fresh_news(
+        items_raw, timestamp_key="时间", now=now, max_age_hours=96
+    )
+    print(f"新闻时效过滤：保留{len(items_raw)}条；过期剔除{stale_count}条；时间缺失/无法解析剔除{unknown_time_count}条；窗口=96小时")
     items = [classify(x) for x in items_raw]
     STATE.parent.mkdir(parents=True, exist_ok=True)
     state = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
