@@ -41,8 +41,9 @@ IMPORTANT = re.compile(
     r'federal reserve|fed |fomc|rate decision|inflation|cpi|ppi|payroll|'
     r'tariff|sanction|executive order|antitrust|sec |investigation|lawsuit|'
     r'earnings|guidance|outlook|acquisition|merger|contract|export control|'
-    r'chip|semiconductor|ai |artificial intelligence|downgrade|upgrade|'
-    r'price target|bank|liquidity|default|restructur|geopolit|war|oil shock',
+    r'chip|semiconductor|artificial intelligence|nvidia|apple|microsoft|'
+    r'amazon|alphabet|google|meta|tesla|downgrade|upgrade|price target|'
+    r'treasury yield|liquidity crisis|default|restructur|geopolit|war|oil shock',
     re.I
 )
 
