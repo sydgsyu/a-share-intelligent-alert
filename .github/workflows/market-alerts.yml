@@ -1,15 +1,10 @@
 name: A-share news monitor code validation
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scripts/news_monitor.py"
-      - ".github/workflows/market-alerts.yml"
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: a-share-timed-alerts-${{ github.event.schedule || 'manual' }}
+  group: a-share-news-manual
   cancel-in-progress: true
 jobs:
   premarket-news:
@@ -18,6 +13,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Restore Chinese news deduplication state
+        uses: actions/cache/restore@v4
+        with:
+          path: data/news_seen.json
+          key: cn-news-manual-${{ github.run_id }}
+          restore-keys: |
+            cn-news-state-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -28,22 +30,16 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
         run: python scripts/news_monitor.py
-      - name: Persist news state and brief
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/news_seen.json
-          if [ -f docs/news_latest.md ]; then git add docs/news_latest.md; fi
-          git diff --cached --quiet || git commit -m "chore: save news alert state and brief"
-          for attempt in 1 2 3 4 5; do
-            git pull --rebase origin main
-            if git push; then
-              echo "GitHub state push succeeded"
-              exit 0
-            fi
-            echo "Remote branch advanced; retrying push ($attempt/5)"
-            sleep 2
-          done
-          echo "Unable to push state after 5 attempts"
-          exit 1
-
+      - name: Save Chinese news deduplication state
+        uses: actions/cache/save@v4
+        with:
+          path: data/news_seen.json
+          key: cn-news-manual-${{ github.run_id }}
+      - name: Retain Chinese news brief
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chinese-news-manual-${{ github.run_id }}
+          path: docs/news_latest.md
+          if-no-files-found: ignore
+          retention-days: 7
