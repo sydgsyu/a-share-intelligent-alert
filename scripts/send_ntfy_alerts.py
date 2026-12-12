@@ -40,7 +40,7 @@ def main():
     server = (os.getenv("NTFY_SERVER") or "https://ntfy.sh").strip().rstrip("/")
     if not server.startswith(("https://", "http://")):
         raise SystemExit("NTFY_SERVER 必须是完整的 http(s) 地址")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(timezone(timedelta(hours=8)))
     day_key = now.strftime("%Y-%m-%d")
     sent = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
     # Keep only the last 7 days to prevent the deduplication state growing forever.
@@ -64,7 +64,7 @@ def main():
             dec = int((pd.to_numeric(df["涨跌幅%"], errors="coerce") < 0).sum())
             title = "⚠️ A股系统性风险预警" if regime == "系统性偏弱" else "⚠️ A股市场风险升温"
             body = (
-                f"扫描时间：{now.strftime('%Y-%m-%d %H:%M UTC')}\n"
+                f"扫描时间：{now.strftime('%Y-%m-%d %H:%M（北京时间）')}\n"
                 f"市场状态：{regime}\n上涨家数占比：{breadth}%\n"
                 f"涨跌幅中位数：{median}%\n上涨：{adv}只；下跌：{dec}只\n"
                 "这是市场广度预警，不是等个股跌到-5%或-7%才提示。"
