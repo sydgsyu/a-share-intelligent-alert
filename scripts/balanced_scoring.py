@@ -289,13 +289,15 @@ def apply_balanced_scores(frame):
     df["提前风险信号"] = early_risk_flags
     df["提前风险依据"] = early_risk_reasons
 
-    # The balanced model becomes the displayed production classification.
-    # Old labels are retained in 旧规则信号 for audit and comparison.
+    # Production signals are based ONLY on explicit leading indicators.
+    # A large decline or an internal score/tier alone must never become an "early" alert.
+    # Internal scores remain available for offline audit, but are not user-facing signals.
     df["信号"] = "普通观察"
-    df["信号依据"] = df["平衡评分依据"]
-    df.loc[df["机会等级"].isin(["A重点机会", "B机会观察", "逆势强势观察", "逆势强势候选"]), "信号"] = "机会关注"
-    df.loc[df["平衡风险等级"].isin(["高风险", "较高风险", "提前预警"]), "信号"] = "风险关注"
-    df.loc[df["信号"].eq("风险关注"), "信号依据"] = "提前/确认风险识别：风险分 " + df["平衡风险分"].astype(str) + "分；" + df["平衡风险等级"] + "；" + df["市场风险提示"]
+    df["信号依据"] = ""
+    df.loc[df["提前机会信号"], "信号"] = "机会关注"
+    df.loc[df["提前机会信号"], "信号依据"] = df["提前机会依据"]
+    df.loc[df["提前风险信号"], "信号"] = "风险关注"
+    df.loc[df["提前风险信号"], "信号依据"] = df["提前风险依据"]
     df["风险等级"] = df["平衡风险等级"]
     df["规则强度分"] = df["平衡风险分"]
     return df
