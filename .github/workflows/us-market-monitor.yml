@@ -1,5 +1,9 @@
 name: US market and Wall Street monitor
 on:
+  push:
+    paths:
+      - "scripts/us_market_monitor.py"
+      - ".github/workflows/us-market-monitor.yml"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
