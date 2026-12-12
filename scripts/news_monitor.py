@@ -156,7 +156,7 @@ def main():
     STATE.parent.mkdir(parents=True, exist_ok=True)
     state = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
     cutoff = (now - timedelta(days=4)).strftime("%Y-%m-%d")
-    state = {k: v for k, v in state.items() if v == "sent" or str(v) >= cutoff}
+    state = {k: v for k, v in state.items() if k == "bootstrapped" or v == "sent" or str(v) >= cutoff}
     topic = os.getenv("NTFY_TOPIC", "").strip()
     server = (os.getenv("NTFY_SERVER") or "https://ntfy.sh").rstrip("/")
 
@@ -241,8 +241,20 @@ def main():
                 state[summary_key] = "sent"
             print(f"{summary_kind}生成；推送成功={pushed}")
 
+    # First successful run establishes a four-day baseline; do not flood the phone
+    # with old RSS backlog after initial deployment.
+    if not state.get("bootstrapped"):
+        for x in important:
+            key = hashlib.sha256((x["时间"] + "|" + x["标题"] + "|" + x["内容"][:150]).encode()).hexdigest()
+            state[key] = now.strftime("%Y-%m-%d")
+        state["bootstrapped"] = True
+        print(f"首次运行建立新闻基线：记录{len(important)}条已有重要资讯，不批量推送旧消息")
+        pushable_important = []
+    else:
+        pushable_important = important
+
     alerts = []
-    for x in important:
+    for x in pushable_important:
         key = hashlib.sha256((x["时间"] + "|" + x["标题"] + "|" + x["内容"][:150]).encode()).hexdigest()
         if key not in state:
             alerts.append(x)
