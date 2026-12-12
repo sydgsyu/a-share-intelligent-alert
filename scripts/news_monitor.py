@@ -74,10 +74,10 @@ def fetch():
     """Aggregate independent free public feeds; one source failing must not erase the others."""
     import akshare as ak
     providers = [
-        ("财联社电报", "stock_info_global_cls"),
-        ("东方财富全球快讯", "stock_info_global_em"),
-        ("同花顺全球快讯", "stock_info_global_ths"),
-        ("新浪全球快讯", "stock_info_global_sina"),
+        ("财联社电报", "stock_news_global_cls"),
+        ("东方财富全球快讯", "stock_news_global_em"),
+        ("同花顺全球快讯", "stock_news_global_ths"),
+        ("新浪全球快讯", "stock_news_global_sina"),
     ]
     items, status = [], {}
     for source, function_name in providers:
