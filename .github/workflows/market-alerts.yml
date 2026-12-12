@@ -3,13 +3,17 @@ on:
   schedule:
     # Poll public news feeds every 5 minutes, including weekends and holidays.
     - cron: "*/5 * * * *"
-    # Separate matching schedule for the 09:25 auction job.
-    - cron: "*/5 1-7 * * 1-5"
+    # Exact 09:25 China/Singapore auction trigger; script waits for verified 09:26 data.
+    - cron: "25 1 * * 1-5"
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: a-share-timed-alerts-${{ github.event.schedule || 'manual' }}
+  cancel-in-progress: true
 jobs:
   premarket-news:
+    timeout-minutes: 12
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '*/5 * * * *')
     runs-on: ubuntu-latest
     steps:
@@ -35,7 +39,8 @@ jobs:
           git push
 
   auction-alert:
-    if: github.event_name == 'schedule' && github.event.schedule == '*/5 1-7 * * 1-5'
+    timeout-minutes: 8
+    if: github.event_name == 'schedule' && github.event.schedule == '25 1 * * 1-5'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -54,6 +59,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/auction_latest.md
+          if [ -f data/auction_history.csv ]; then git add data/auction_history.csv; fi
           git diff --cached --quiet || git commit -m "chore: update A-share auction monitor"
           git pull --rebase origin main
           git push
