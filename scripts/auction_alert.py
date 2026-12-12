@@ -156,15 +156,24 @@ def main():
     trade_date = captured_at.date().isoformat()
     pool = fetch_board_pool()
     if len(pool) < 3000:
-        raise RuntimeError(f"沪深四板股票池异常：仅取得{len(pool)}只；拒绝生成全市场竞价结论")
+        raise RuntimeError(f"沪深京股票池异常：仅取得{len(pool)}只；拒绝生成全市场竞价结论")
     df = pd.DataFrame(pool)
+    board_counts = df.groupby("板块")["代码"].nunique().to_dict()
+    minimums = {"上海主板": 500, "深圳主板": 500, "创业板": 500, "科创板": 300, "北交所": 100}
+    missing_boards = [f"{board}={board_counts.get(board, 0)}" for board, minimum in minimums.items()
+                      if board_counts.get(board, 0) < minimum]
+    if missing_boards:
+        raise RuntimeError("板块覆盖不足，拒绝发布全市场竞价信号：" + "；".join(missing_boards))
+    snapshot_finished = datetime.now(CN)
+    if snapshot_finished.hour > 9 or (snapshot_finished.hour == 9 and snapshot_finished.minute >= 29):
+        raise RuntimeError(f"批量快照完成时间已超过09:29：{snapshot_finished:%H:%M:%S}；拒绝混入连续竞价成交")
     sample_results = []
     sample_codes = {code for codes in SAMPLES.values() for code in codes}
     sample_stocks = df[df["代码"].isin(sample_codes)].to_dict("records")
     # Select five currently listed BSE securities from the latest full-market scan.
     latest_path = Path("data/latest.csv")
-    if latest_path.exists():
-        latest = pd.read_csv(latest_path).fillna("")
+    latest = pd.read_csv(latest_path).fillna("") if latest_path.exists() else pd.DataFrame()
+    if not latest.empty:
         if "市场板块" in latest.columns:
             bse = latest[latest["市场板块"].astype(str).str.contains("北交所", na=False)].copy()
             if "成交额" in bse.columns:
@@ -198,6 +207,12 @@ def main():
         raise RuntimeError(f"竞价数据质量不合格：样本{passed}/25，覆盖率{coverage:.1%}")
 
     df = df[price_valid].copy()
+    if not latest.empty and "代码" in latest.columns:
+        latest["代码"] = latest["代码"].astype(str).str.zfill(6)
+        for col in ("前复权MA20", "前复权MA60", "前复权趋势"):
+            if col in latest.columns:
+                lookup = latest.set_index("代码")[col].to_dict()
+                df[col] = df["代码"].map(lookup)
     df["交易日"] = trade_date
     df["竞价量手"] = df["竞价量手"].fillna(0)
     df["竞价额元"] = df["竞价额元"].fillna(0)
@@ -211,7 +226,8 @@ def main():
     combined = combined[combined["交易日"].isin(dates)].copy()
     combined.to_csv(HISTORY, index=False, encoding="utf-8-sig")
 
-    industry_source = df[df["行业"].astype(str).str.strip().ne("")].copy()
+    industry_labels = df["行业"].astype(str).str.strip()
+    industry_source = df[industry_labels.ne("") & ~industry_labels.str.lower().isin(["-", "nan", "none"])].copy()
     industry = industry_source.groupby("行业", dropna=False).agg(
         行业样本数=("代码","count"),
         行业竞价平均涨跌幅=("竞价涨跌幅%","mean"),
