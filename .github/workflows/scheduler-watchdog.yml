@@ -1,5 +1,9 @@
 name: Scheduler watchdog
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/scheduler-watchdog.yml"
   schedule:
     # Offset from minute 0 to reduce GitHub scheduler congestion.
     - cron: "2-59/5 * * * *"
