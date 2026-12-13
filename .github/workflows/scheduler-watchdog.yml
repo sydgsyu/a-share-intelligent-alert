@@ -25,10 +25,8 @@ jobs:
           echo "Event: ${{ github.event_name }}"
           echo "Schedule: ${{ github.event.schedule || 'manual' }}"
       - name: Install notification dependency
-        if: github.event.schedule == '*/5 * * * *'
         run: python -m pip install requests
       - name: Send five-minute phone heartbeat
-        if: github.event.schedule == '*/5 * * * *'
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
