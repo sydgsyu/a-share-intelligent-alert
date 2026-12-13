@@ -1,0 +1,47 @@
+name: Scheduler watchdog
+on:
+  schedule:
+    # Offset from minute 0 to reduce GitHub scheduler congestion.
+    - cron: "2-59/5 * * * *"
+    # One visible liveness notification per hour, not every five minutes.
+    - cron: "7 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: scheduler-watchdog
+  cancel-in-progress: false
+jobs:
+  heartbeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Record scheduler heartbeat
+        run: |
+          echo "Scheduler heartbeat"
+          echo "UTC: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          echo "Event: ${{ github.event_name }}"
+          echo "Schedule: ${{ github.event.schedule || 'manual' }}"
+      - name: Send hourly phone heartbeat
+        if: github.event.schedule == '7 * * * *'
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
+        run: |
+          python - <<'PY'
+          import os, requests
+          topic = os.environ.get("NTFY_TOPIC", "").strip()
+          if not topic:
+              raise SystemExit("NTFY_TOPIC is missing")
+          server = (os.getenv("NTFY_SERVER") or "https://ntfy.sh").strip().rstrip("/")
+          if not server.startswith(("https://", "http://")):
+              raise SystemExit("NTFY_SERVER must be an http(s) URL")
+          r = requests.post(
+              f"{server}/{topic}",
+              data="自动化心跳：GitHub 定时调度正在运行。此消息每小时发送一次。",
+              headers={"Title": "A股预警系统｜定时心跳", "Priority": "low", "Tags": "heartbeat"},
+              timeout=20,
+          )
+          r.raise_for_status()
+          print(f"ntfy accepted heartbeat: HTTP {r.status_code}")
+          PY
