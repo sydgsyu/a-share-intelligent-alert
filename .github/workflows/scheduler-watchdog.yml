@@ -6,7 +6,7 @@ on:
       - ".github/workflows/scheduler-watchdog.yml"
   schedule:
     # One schedule expression only: reduce duplicate/overlapping scheduled events.
-    - cron: "*/5 * * * *"
+    - cron: "2-57/5 * * * *"
   workflow_dispatch:
 permissions:
   contents: read
