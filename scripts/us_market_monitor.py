@@ -7,7 +7,7 @@ from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
 import requests
 import xml.etree.ElementTree as ET
-from news_freshness import filter_fresh_news
+from news_freshness import filter_fresh_news, parse_published
 
 SG = ZoneInfo("Asia/Singapore")
 NY = ZoneInfo("America/New_York")
@@ -246,15 +246,21 @@ def main():
     print(f"美国新闻时效过滤：保留{len(news)}条；过期剔除{stale_count}条；时间缺失/无法解析剔除{unknown_time_count}条；窗口=96小时")
     important = classify_news(news)
     new_news = []
-    # First successful run establishes a baseline; never blast the old RSS backlog to the phone.
+    # On first run after a monitoring gap, suppress only items older than 12 hours.
+    # Recent important items remain eligible for catch-up, sent in batches of eight.
     baseline_created = not state.get("bootstrapped", False)
     if baseline_created:
+        baseline_cutoff = now - timedelta(hours=12)
+        suppressed = 0
         for item in important:
-            key = hashlib.sha256(item["title"].lower().strip().encode()).hexdigest()
-            state["seen"][key] = now.isoformat()
+            published = parse_published(item.get("published"))
+            if published and published.astimezone(SG) < baseline_cutoff:
+                key = hashlib.sha256(item["title"].lower().strip().encode()).hexdigest()
+                state["seen"][key] = now.isoformat()
+                suppressed += 1
         state["bootstrapped"] = True
-        print(f"首次运行建立新闻去重基线：已标记 {len(important)} 条历史标题，不批量推送")
-    for item in ([] if baseline_created else important):
+        print(f"首次运行/恢复运行：仅将12小时前的{suppressed}条重要资讯设为历史基线；近12小时消息进入补发队列")
+    for item in important:
         key = hashlib.sha256(item["title"].lower().strip().encode()).hexdigest()
         if key not in state["seen"]:
             new_news.append((key, item))
