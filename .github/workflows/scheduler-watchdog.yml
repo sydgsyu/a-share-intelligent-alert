@@ -27,7 +27,7 @@ jobs:
       - name: Install notification dependency
         if: github.event.schedule == '*/5 * * * *'
         run: python -m pip install requests
-      - name: Send hourly phone heartbeat
+      - name: Send five-minute phone heartbeat
         if: github.event.schedule == '*/5 * * * *'
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
@@ -36,10 +36,6 @@ jobs:
           python - <<'PY'
           import os, requests
           from datetime import datetime, timezone
-          # Send only once per hour, at minute 10 UTC, while retaining 5-minute checks.
-          if datetime.now(timezone.utc).minute != 10:
-              print("Five-minute scheduler heartbeat recorded; phone notification not due this run.")
-              raise SystemExit(0)
           topic = os.environ.get("NTFY_TOPIC", "").strip()
           if not topic:
               raise SystemExit("NTFY_TOPIC is missing")
@@ -48,7 +44,7 @@ jobs:
               raise SystemExit("NTFY_SERVER must be an http(s) URL")
           r = requests.post(
               f"{server}/{topic}",
-              data="自动化心跳：GitHub 定时调度正在运行。此消息每小时发送一次。",
+              data="自动化心跳：GitHub 定时调度正在运行。此消息每5分钟发送一次。",
               headers={"Title": "A股预警系统｜定时心跳".encode("utf-8"), "Priority": "low", "Tags": "heartbeat"},
               timeout=20,
           )
