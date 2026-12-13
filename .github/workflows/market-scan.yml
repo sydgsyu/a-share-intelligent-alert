@@ -130,7 +130,7 @@ jobs:
 
 
   news-monitor:
-    if: github.event_name != 'schedule' || github.event.schedule == '*/5 * * * *'
+    if: github.event_name != 'schedule' || github.event.schedule == '2-57/5 * * * *'
     concurrency:
       group: a-share-chinese-news-monitor
       cancel-in-progress: false
@@ -170,7 +170,7 @@ jobs:
           retention-days: 7
 
   us-market-monitor:
-    if: github.event_name != 'schedule' || github.event.schedule == '*/5 * * * *'
+    if: github.event_name != 'schedule' || github.event.schedule == '2-57/5 * * * *'
     concurrency:
       group: a-share-us-market-monitor
       cancel-in-progress: false
