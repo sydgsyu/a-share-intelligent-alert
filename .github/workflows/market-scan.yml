@@ -19,7 +19,7 @@ on:
       - ".github/workflows/market-scan.yml"
   schedule:
     # All-day 5-minute heartbeat for A-share news and US/Wall Street monitoring.
-    - cron: "*/5 * * * *"
+    - cron: "2-57/5 * * * *"
     # A-share continuous market monitoring: 09:00-14:55 China/Singapore.
     - cron: "*/5 1-6 * * 1-5"
     # 15:00 close snapshot and 15:10 end-of-day review.
@@ -30,7 +30,7 @@ on:
     # Exact 09:25 China/Singapore auction capture.
     - cron: "25 1 * * 1-5"
 concurrency:
-  group: a-share-${{ github.event.schedule == '*/5 * * * *' && 'heartbeat' || github.event.schedule == '25 1 * * 1-5' && 'auction' || github.event.schedule == '15 7 * * 1-5' && 'deep' || 'scan' }}
+  group: a-share-${{ github.event.schedule == '2-57/5 * * * *' && 'heartbeat' || github.event.schedule == '25 1 * * 1-5' && 'auction' || github.event.schedule == '15 7 * * 1-5' && 'deep' || 'scan' }}
   cancel-in-progress: false
 permissions:
   contents: write
