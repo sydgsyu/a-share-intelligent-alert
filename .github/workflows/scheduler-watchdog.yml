@@ -42,8 +42,8 @@ jobs:
               raise SystemExit("NTFY_SERVER must be an http(s) URL")
           r = requests.post(
               f"{server}/{topic}",
-              data="自动化心跳：GitHub 定时调度正在运行。此消息每5分钟发送一次。",
-              headers={"Title": "A股预警系统｜定时心跳".encode("utf-8"), "Priority": "low", "Tags": "heartbeat"},
+              data=f"【心跳测试】自动化任务已执行。UTC时间：{datetime.now(timezone.utc).isoformat()}。目标：每5分钟一次。",
+              headers={"Title": "A股预警系统｜定时心跳".encode("utf-8"), "Priority": "high", "Tags": "heartbeat"},
               timeout=20,
           )
           r.raise_for_status()
