@@ -122,6 +122,12 @@ def fetch():
                 old["链接"] = item["链接"]
     return list(merged.values())[:600], status
 
+def format_time_beijing(value):
+    published = parse_published(value, default_timezone="Asia/Shanghai")
+    if not published:
+        return "来源时间未提供或无法解析"
+    return published.astimezone(CN).strftime("%Y-%m-%d %H:%M:%S（北京时间）")
+
 def classify(item):
     text = item["标题"] + " " + item["内容"]
     risk = [w for w in RISK if w in text]
@@ -187,7 +193,7 @@ def main():
             "", "## 重点消息"
         ]
         for x in important[:35]:
-            lines.append(f"- **{x['类别']}**｜{x['时间']}｜{translate_zh(x['标题'])}｜触发依据：{x['触发词']}｜原文：{x['链接']}")
+            lines.append(f"- **{x['类别']}**｜{format_time_beijing(x['时间'])}｜{translate_zh(x['标题'])}｜触发依据：{x['触发词']}｜原文：{x['链接']}")
         if not important:
             lines.append("- 本轮接口正常，抓取到资讯，但没有筛出符合当前重要性规则的消息；这不等于全网没有重要消息。")
         OUT.parent.mkdir(parents=True, exist_ok=True)
