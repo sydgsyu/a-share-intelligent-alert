@@ -20,15 +20,15 @@ on:
   schedule:
     # All-day 5-minute heartbeat for A-share news and US/Wall Street monitoring.
     - cron: "2-57/5 * * * *"
-    # A-share 09:00 pre-market run, then staggered 5-minute scans through 14:56 Singapore time.
+    # A-share 09:00 pre-market run, then staggered 5-minute scans through 14:56 Beijing time (GitHub cron is UTC; 01:00 UTC = 09:00 Beijing).
     - cron: "0 1 * * 1-5"
     - cron: "1-56/5 1-6 * * 1-5"
-    # 15:00 close snapshot and 15:10 end-of-day review.
+    # 15:00 Beijing close snapshot and 15:10 Beijing end-of-day review (07:00/07:10 UTC).
     - cron: "0 7 * * 1-5"
     - cron: "10 7 * * 1-5"
-    # Refresh deep-research cache after the 15:10 end-of-day review.
+    # Refresh deep-research cache at 15:15 Beijing time (07:15 UTC).
     - cron: "15 7 * * 1-5"
-    # Exact 09:25 China/Singapore auction capture.
+    # Exact 09:25 Beijing auction capture (01:25 UTC).
     - cron: "25 1 * * 1-5"
 concurrency:
   group: a-share-${{ github.event.schedule == '2-57/5 * * * *' && 'heartbeat' || github.event.schedule == '25 1 * * 1-5' && 'auction' || github.event.schedule == '15 7 * * 1-5' && 'deep' || 'scan' }}
