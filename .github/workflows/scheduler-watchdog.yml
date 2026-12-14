@@ -6,47 +6,165 @@ on:
       - ".github/workflows/scheduler-watchdog.yml"
       - ".github/workflows/market-scan.yml"
   schedule:
-    # One schedule expression only: reduce duplicate/overlapping scheduled events.
+    # GitHub cron is best-effort; this watchdog reports stale or failed jobs.
     - cron: "*/5 * * * *"
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: scheduler-watchdog
   cancel-in-progress: false
 jobs:
   heartbeat:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
-      - name: Record scheduler heartbeat
-        run: |
-          echo "Scheduler heartbeat"
-          echo "UTC: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-          echo "Event: ${{ github.event_name }}"
-          echo "Schedule: ${{ github.event.schedule || 'manual' }}"
-      - name: Install notification dependency
-        run: python -m pip install requests
-      - name: Send five-minute phone heartbeat
+      - name: Check real monitor executions and send truthful status
         env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           python - <<'PY'
-          import os, requests
-          from datetime import datetime, timezone
+          import os, sys, time
+          from datetime import datetime, timezone, timedelta
+          from zoneinfo import ZoneInfo
+          import requests
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
           topic = os.environ.get("NTFY_TOPIC", "").strip()
+          server = (os.environ.get("NTFY_SERVER") or "https://ntfy.sh").strip().rstrip("/")
           if not topic:
-              raise SystemExit("NTFY_TOPIC is missing")
-          server = (os.getenv("NTFY_SERVER") or "https://ntfy.sh").strip().rstrip("/")
+              raise SystemExit("NTFY_TOPIC is missing; refusing to report a healthy heartbeat")
           if not server.startswith(("https://", "http://")):
               raise SystemExit("NTFY_SERVER must be an http(s) URL")
-          r = requests.post(
-              f"{server}/{topic}",
-              data=f"【心跳测试】自动化任务已执行。UTC时间：{datetime.now(timezone.utc).isoformat()}。目标：每5分钟一次。",
-              headers={"Title": "A股预警系统｜定时心跳".encode("utf-8"), "Priority": "high", "Tags": "heartbeat"},
-              timeout=20,
+
+          api = f"https://api.github.com/repos/{repo}"
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+          now = datetime.now(timezone.utc)
+          cutoff = now - timedelta(minutes=12)
+
+          def get_json(url):
+              response = requests.get(url, headers=headers, timeout=15)
+              response.raise_for_status()
+              return response.json()
+
+          # Search recent scheduled market-scan runs and find the latest actual
+          # execution of each named job. A successful watchdog run alone is not
+          # evidence that these data jobs ran.
+          runs = get_json(api + "/actions/workflows/market-scan.yml/runs?event=schedule&per_page=30")["workflow_runs"]
+          latest = {}
+          for run in runs:
+              jobs = get_json(run["jobs_url"] + "?per_page=30").get("jobs", [])
+              for job in jobs:
+                  name = job.get("name")
+                  if name in {"news-monitor", "us-market-monitor", "scan"} and name not in latest:
+                      latest[name] = {
+                          "status": job.get("status"),
+                          "conclusion": job.get("conclusion"),
+                          "created_at": run.get("created_at"),
+                          "url": run.get("html_url"),
+                      }
+              if {"news-monitor", "us-market-monitor", "scan"}.issubset(latest):
+                  break
+
+          failures = []
+          lines = []
+          for name, label in (
+              ("news-monitor", "A股新闻监控"),
+              ("us-market-monitor", "美国新闻/华尔街监控"),
+          ):
+              item = latest.get(name)
+              if not item:
+                  failures.append(f"{label}：找不到真实运行记录")
+                  lines.append(f"{label}：未找到运行记录")
+                  continue
+              created = datetime.fromisoformat(item["created_at"].replace("Z", "+00:00"))
+              age = (now - created).total_seconds() / 60
+              state = item["conclusion"] or item["status"]
+              lines.append(f"{label}：{state}，最近触发 {age:.1f} 分钟前")
+              if created < cutoff:
+                  failures.append(f"{label}：超过12分钟没有新运行")
+              elif item["status"] == "completed" and item["conclusion"] != "success":
+                  failures.append(f"{label}：最近一次执行结果为 {item['conclusion']}")
+
+          sg_now = now.astimezone(ZoneInfo("Asia/Singapore"))
+          is_weekday = sg_now.weekday() < 5
+          in_cn_session = is_weekday and (
+              (sg_now.hour == 9) or (10 <= sg_now.hour <= 14) or
+              (sg_now.hour == 15 and sg_now.minute == 0)
           )
-          r.raise_for_status()
-          print(f"ntfy accepted heartbeat: HTTP {r.status_code}")
+          if in_cn_session:
+              item = latest.get("scan")
+              if not item:
+                  failures.append("A股全市场扫描：找不到真实运行记录")
+                  lines.append("A股全市场扫描：未找到运行记录")
+              else:
+                  created = datetime.fromisoformat(item["created_at"].replace("Z", "+00:00"))
+                  age = (now - created).total_seconds() / 60
+                  state = item["conclusion"] or item["status"]
+                  lines.append(f"A股全市场扫描：{state}，最近触发 {age:.1f} 分钟前")
+                  if created < cutoff:
+                      failures.append("A股全市场扫描：交易时段超过12分钟没有新运行")
+                  elif item["status"] == "completed" and item["conclusion"] != "success":
+                      failures.append(f"A股全市场扫描：最近一次执行结果为 {item['conclusion']}")
+          else:
+              lines.append("A股全市场扫描：当前非连续扫描时段，按计划不执行")
+
+          timestamp = now.astimezone(ZoneInfo("Asia/Singapore")).strftime("%Y-%m-%d %H:%M:%S")
+          if failures:
+              title = "A股预警系统｜监控异常"
+              priority = "urgent"
+              body = (
+                  f"【监控异常】{timestamp}（新加坡时间）\\n"
+                  + "\\n".join("• " + x for x in failures)
+                  + "\\n\\n最近任务记录：\\n" + "\\n".join(lines)
+                  + "\\n\\n说明：本消息仅代表看门狗已运行；异常任务不能视为成功。"
+              )
+          else:
+              title = "A股预警系统｜运行状态核验"
+              priority = "default"
+              body = (
+                  f"【心跳与任务核验】{timestamp}（新加坡时间）\\n"
+                  + "\\n".join(lines)
+                  + "\\n\\n看门狗正常；以上状态来自GitHub实际任务记录，不再用心跳代替业务成功。"
+              )
+
+          last_error = None
+          for attempt in range(3):
+              try:
+                  response = requests.post(
+                      f"{server}/{topic}",
+                      data=body.encode("utf-8"),
+                      headers={
+                          "Title": title.encode("utf-8"),
+                          "Priority": priority,
+                          "Tags": "warning" if failures else "white_check_mark",
+                      },
+                      timeout=20,
+                  )
+                  response.raise_for_status()
+                  print(f"ntfy accepted watchdog report: HTTP {response.status_code}")
+                  break
+              except Exception as exc:
+                  last_error = exc
+                  print(f"ntfy attempt {attempt + 1}/3 failed: {type(exc).__name__}: {exc}")
+                  if attempt < 2:
+                      time.sleep(2)
+          else:
+              raise SystemExit(f"ntfy delivery failed after 3 attempts: {last_error}")
+
+          print(body)
+          # Alerting itself succeeds, but mark the Actions run failed when data
+          # monitors are unhealthy so the repository's run history is truthful.
+          if failures:
+              raise SystemExit("Monitor health check failed: " + "; ".join(failures))
           PY
