@@ -48,7 +48,7 @@ def main():
     unchanged = max(0, len(df) - advances - declines)
     median_change = changes.median() if len(df) else float("nan")
     source = str(df["数据来源"].iloc[0]) if len(df) and "数据来源" in df else "未知"
-    stamp = str(df["扫描时间(UTC)"].iloc[0]) if len(df) and "扫描时间(UTC)" in df else "未知"
+    stamp = str(df["扫描时间(北京时间)"].iloc[0]) if len(df) and "扫描时间(UTC)" in df else "未知"
     market_state = str(df["市场环境"].iloc[0]) if len(df) and "市场环境" in df else "待计算"
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -65,7 +65,7 @@ section{{display:none}}section.active{{display:block}}.table-wrap{{overflow:auto
 </style><main><h1>A股智能研究与提前预警看板</h1>
 <p class="sub">免费公开数据测试｜不自动下单｜只把有明确先行依据的机会与风险推送手机</p>
 <div class="cards"><div class="card">全市场扫描<div class="num">{len(df):,}</div></div><div class="card">提前机会<div class="num">{len(opportunity):,}</div></div><div class="card">提前风险<div class="num">{len(risk):,}</div></div><div class="card">普通观察<div class="num">{len(watch):,}</div></div></div>
-<p class="sub">市场环境：{escape(market_state)}<br>数据来源：{escape(source)}<br>扫描时间（UTC）：{escape(stamp)}</p>
+<p class="sub">市场环境：{escape(market_state)}<br>数据来源：{escape(source)}<br>扫描时间（北京时间）：{escape(stamp)}</p>
 <div class="cards"><div class="card">上涨<div class="num">{advances:,}</div></div><div class="card">下跌<div class="num">{declines:,}</div></div><div class="card">平盘/缺失<div class="num">{unchanged:,}</div></div><div class="card">涨跌幅中位数<div class="num">{median_change:.2f}%</div></div></div>
 <div class="notice">预警原则：提前机会须有趋势、量能和行业共振依据；提前风险须有量价走弱或行业扩散依据。单纯已经大涨、大跌、评分或等级不会成为手机预警。未达到条件的股票留在普通观察区。</div>
 <nav><button onclick="show('risk')">提前风险</button><button onclick="show('op')">提前机会</button><button onclick="show('watch')">普通观察</button><button onclick="show('all')">全市场扫描</button></nav>
