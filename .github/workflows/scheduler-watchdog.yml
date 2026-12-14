@@ -7,7 +7,7 @@ on:
       - ".github/workflows/market-scan.yml"
   schedule:
     # GitHub cron is best-effort; this watchdog reports stale or failed jobs.
-    - cron: "*/5 * * * *"
+    - cron: "3-58/5 * * * *"
   workflow_dispatch:
 permissions:
   contents: read
