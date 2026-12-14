@@ -9,7 +9,7 @@ import requests
 import xml.etree.ElementTree as ET
 from news_freshness import filter_fresh_news, parse_published
 
-SG = ZoneInfo("Asia/Singapore")
+BJ = ZoneInfo("Asia/Shanghai")
 NY = ZoneInfo("America/New_York")
 STATE_PATH = Path("data/us_market_state.json")
 OUT = Path("docs/us_market_latest.md")
@@ -200,7 +200,7 @@ def build_market_snapshot(kind, quotes, errors, now, ny_now):
     label = "美股开盘行情" if kind == "open" else "美股收盘行情"
     lines = [
         f"# {label}",
-        f"推送时间：{now:%Y-%m-%d %H:%M}（新加坡时间）",
+        f"推送时间：{now:%Y-%m-%d %H:%M}（北京时间）",
         f"纽约时间：{ny_now:%Y-%m-%d %H:%M %Z}",
         "",
         "## 三大指数",
@@ -236,7 +236,7 @@ def classify_news(items):
     return selected
 
 def main():
-    now = datetime.now(SG)
+    now = datetime.now(BJ)
     ny_now = now.astimezone(NY)
     state = get_state()
     news, feed_status = fetch_news()
@@ -254,7 +254,7 @@ def main():
         suppressed = 0
         for item in important:
             published = parse_published(item.get("published"))
-            if published and published.astimezone(SG) < baseline_cutoff:
+            if published and published.astimezone(BJ) < baseline_cutoff:
                 key = hashlib.sha256(item["title"].lower().strip().encode()).hexdigest()
                 state["seen"][key] = now.isoformat()
                 suppressed += 1
@@ -316,7 +316,7 @@ def main():
             else:
                 print(f"{label}暂未推送：没有取得纽约当日行情，等待下一次5分钟轮询重试")
 
-    # Full summaries at 08:00 and 20:00 Singapore time; every-5-minute cron invokes this gate.
+    # Full summaries at 08:00 and 20:00 Beijing time; every-5-minute cron invokes this gate.
     summary_kind = None
     if now.minute < 15 and now.hour == 8:
         summary_kind = "早间美股全景总结"
@@ -324,7 +324,7 @@ def main():
         summary_kind = "晚间美股全景总结"
     if summary_kind:
         quotes, quote_errors = market_quotes()
-        lines = [f"# {summary_kind}", f"生成时间：{now:%Y-%m-%d %H:%M}（新加坡时间）",
+        lines = [f"# {summary_kind}", f"生成时间：{now:%Y-%m-%d %H:%M}（北京时间）",
                  f"纽约时间：{ny_now:%Y-%m-%d %H:%M %Z}", "",
                  "## 美国三大指数与七家大型科技公司行情（免费行情接口，可能延迟；以接口时间为准）"]
         if quotes:
@@ -348,7 +348,7 @@ def main():
                 state["seen"][summary_key] = now.isoformat()
         print(f"{summary_kind}生成")
     save_state(state)
-    print(f"完成：SGT={now:%Y-%m-%d %H:%M:%S}；NY={ny_now:%Y-%m-%d %H:%M:%S %Z}；推送主题配置={'是' if TOPIC else '否'}")
+    print(f"完成：北京时间={now:%Y-%m-%d %H:%M:%S}；NY={ny_now:%Y-%m-%d %H:%M:%S %Z}；推送主题配置={'是' if TOPIC else '否'}")
 
 if __name__ == "__main__":
     main()
