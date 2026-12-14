@@ -201,21 +201,20 @@ def build_market_snapshot(kind, quotes, errors, now, ny_now):
     lines = [
         f"# {label}",
         f"推送时间：{now:%Y-%m-%d %H:%M}（北京时间）",
-        f"纽约时间：{ny_now:%Y-%m-%d %H:%M %Z}",
         "",
         "## 三大指数",
     ]
     for symbol in ("^DJI", "^IXIC", "^GSPC"):
         q = quotes.get(symbol)
         if q:
-            lines.append(fmt_quote(q) + f"；行情时间 {datetime.fromtimestamp(q['timestamp'], NY):%Y-%m-%d %H:%M %Z}")
+            lines.append(fmt_quote(q) + f"；行情时间 {datetime.fromtimestamp(q['timestamp'], BJ):%Y-%m-%d %H:%M 北京时间}")
         else:
             lines.append(f"{SYMBOLS[symbol]}：本次未取得有效行情")
     lines += ["", "## 七姐妹"]
     for symbol in ("AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA"):
         q = quotes.get(symbol)
         if q:
-            lines.append(fmt_quote(q) + f"；行情时间 {datetime.fromtimestamp(q['timestamp'], NY):%Y-%m-%d %H:%M %Z}")
+            lines.append(fmt_quote(q) + f"；行情时间 {datetime.fromtimestamp(q['timestamp'], BJ):%Y-%m-%d %H:%M 北京时间}")
         else:
             lines.append(f"{SYMBOLS[symbol]}：本次未取得有效行情")
     lines += [
@@ -287,7 +286,7 @@ def main():
                 event_key = f"move:{s}:{int(q['timestamp'])}"
                 if event_key not in state["seen"]:
                     direction = "快速拉升" if q["bar_pct"] > 0 else "快速下挫"
-                    alerts.append((event_key, f"{q['name']}出现{direction}：最近5分钟约 {q['bar_pct']:+.2f}%；日内 {q['day_pct']:+.2f}%；价格 {q['price']:.2f}。行情时间 {datetime.fromtimestamp(q['timestamp'], NY).strftime('%Y-%m-%d %H:%M %Z')}。"))
+                    alerts.append((event_key, f"{q['name']}出现{direction}：最近5分钟约 {q['bar_pct']:+.2f}%；日内 {q['day_pct']:+.2f}%；价格 {q['price']:.2f}。行情时间 {datetime.fromtimestamp(q['timestamp'], BJ).strftime('%Y-%m-%d %H:%M 北京时间')}。"))
         if alerts:
             body = "美股盘中异动（5分钟K线监测，免费行情源可能延迟）\n\n" + "\n\n".join(x[1] for x in alerts)
             if push("美股盘中异动提醒", body):
@@ -295,7 +294,7 @@ def main():
                     state["seen"][key] = now.isoformat()
         print(f"盘中行情成功 {len(quotes)}/{len(SYMBOLS)}；异动 {len(alerts) if in_session else 0}")
     else:
-        print(f"当前非美股常规交易时段：纽约时间 {ny_now:%Y-%m-%d %H:%M %Z}，跳过行情异动扫描")
+        print(f"当前非美股常规交易时段；北京时间 {now:%Y-%m-%d %H:%M:%S}，跳过行情异动扫描")
 
     # US market open/close snapshots: run in the first heartbeat window after each event.
     # 09:35-09:49 ET captures the opening 5-minute bar; 16:05-16:19 ET captures the close.
@@ -325,10 +324,10 @@ def main():
     if summary_kind:
         quotes, quote_errors = market_quotes()
         lines = [f"# {summary_kind}", f"生成时间：{now:%Y-%m-%d %H:%M}（北京时间）",
-                 f"纽约时间：{ny_now:%Y-%m-%d %H:%M %Z}", "",
+                 "",
                  "## 美国三大指数与七家大型科技公司行情（免费行情接口，可能延迟；以接口时间为准）"]
         if quotes:
-            lines.extend(fmt_quote(q) + f"；行情时间 {datetime.fromtimestamp(q['timestamp'], NY):%m-%d %H:%M %Z}" for q in quotes.values())
+            lines.extend(fmt_quote(q) + f"；行情时间 {datetime.fromtimestamp(q['timestamp'], BJ):%m-%d %H:%M 北京时间}" for q in quotes.values())
         else:
             lines.append("本轮未取得可用行情；不以旧数据填充。")
         lines += ["", "## 美国重要新闻与华尔街动态"]
@@ -348,7 +347,7 @@ def main():
                 state["seen"][summary_key] = now.isoformat()
         print(f"{summary_kind}生成")
     save_state(state)
-    print(f"完成：北京时间={now:%Y-%m-%d %H:%M:%S}；NY={ny_now:%Y-%m-%d %H:%M:%S %Z}；推送主题配置={'是' if TOPIC else '否'}")
+    print(f"完成：北京时间={now:%Y-%m-%d %H:%M:%S}；推送主题配置={'是' if TOPIC else '否'}")
 
 if __name__ == "__main__":
     main()
