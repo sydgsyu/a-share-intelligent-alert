@@ -41,8 +41,8 @@ m4.metric("普通观察", f"{len(watch):,}")
 meta = []
 if "数据来源" in df.columns and df["数据来源"].notna().any():
     meta.append(f"数据来源：{df['数据来源'].dropna().iloc[0]}")
-if "扫描时间(UTC)" in df.columns and df["扫描时间(UTC)"].notna().any():
-    meta.append(f"扫描时间（UTC）：{df['扫描时间(UTC)'].dropna().iloc[0]}")
+if "扫描时间(UTC)" in df.columns and df["扫描时间(北京时间)"].notna().any():
+    meta.append(f"扫描时间（北京时间）：{df['扫描时间(UTC)'].dropna().iloc[0]}")
 if "ticktime" in df.columns and df["ticktime"].notna().any():
     ticks = sorted(df["ticktime"].dropna().astype(str).unique())
     preview = "、".join(ticks[:5])
