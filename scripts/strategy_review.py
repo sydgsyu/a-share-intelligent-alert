@@ -1,5 +1,6 @@
 import os
-from datetime import datetime, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pandas as pd
@@ -12,10 +13,10 @@ REPORT = Path("data/strategy_review.csv")
 def main():
     if not LATEST.exists():
         raise SystemExit("data/latest.csv 不存在")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(ZoneInfo("Asia/Shanghai"))
     force = os.getenv("FORCE_REVIEW_SNAPSHOT") == "1"
-    # GitHub Actions runs on UTC. China 15:10-15:19 is 07:10-07:19 UTC.
-    if not force and not (now.hour == 7 and 10 <= now.minute < 20):
+    # All review dates and windows use Beijing time; GitHub cron is converted from UTC.
+    if not force and not (now.hour == 15 and 10 <= now.minute < 20):
         print("当前不在北京时间15:10-15:19日终快照窗口，跳过")
         return
     today = now.strftime("%Y-%m-%d")
