@@ -1,6 +1,7 @@
 import json
 import time
-from datetime import datetime, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pandas as pd
@@ -237,7 +238,7 @@ def classify(df):
     df["量能确认"] = "未验证：当前扫描源无量比"
     df["统计置信度"] = "未建立样本外统计，不提供概率"
 
-    df["扫描时间(UTC)"] = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    df["扫描时间(北京时间)"] = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M:%S")
     df["数据来源"] = provider
     return df.sort_values(["信号", "成交额"], ascending=[True, False])
 
