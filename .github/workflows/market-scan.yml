@@ -21,7 +21,7 @@ on:
     # All-day 5-minute heartbeat for A-share news and US/Wall Street monitoring.
     - cron: "2-57/5 * * * *"
     # A-share continuous market monitoring: 09:00-14:55 China/Singapore.
-    - cron: "*/5 1-6 * * 1-5"
+    - cron: "4-59/5 1-6 * * 1-5"
     # 15:00 close snapshot and 15:10 end-of-day review.
     - cron: "0 7 * * 1-5"
     - cron: "10 7 * * 1-5"
@@ -50,7 +50,7 @@ jobs:
       - name: Probe Tencent batch quotes against the Sina HS-A list
         run: python scripts/probe_tencent_quotes.py
   scan:
-    if: github.event_name != 'schedule' || github.event.schedule == '*/5 1-6 * * 1-5' || github.event.schedule == '0 7 * * 1-5' || github.event.schedule == '10 7 * * 1-5'
+    if: github.event_name != 'schedule' || github.event.schedule == '4-59/5 1-6 * * 1-5' || github.event.schedule == '0 7 * * 1-5' || github.event.schedule == '10 7 * * 1-5'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
