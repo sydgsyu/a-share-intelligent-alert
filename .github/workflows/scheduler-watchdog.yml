@@ -66,7 +66,7 @@ jobs:
               jobs = get_json(run["jobs_url"] + "?per_page=30").get("jobs", [])
               for job in jobs:
                   name = job.get("name")
-                  (name in {"news-monitor", "us-market-monitor", "scan"} and job.get("conclusion") != "skipped" and name not in latest):
+                  if name in {"news-monitor", "us-market-monitor", "scan"} and job.get("conclusion") != "skipped" and name not in latest:
                       latest[name] = {
                           "status": job.get("status"),
                           "conclusion": job.get("conclusion"),
@@ -96,11 +96,11 @@ jobs:
               elif item["status"] == "completed" and item["conclusion"] != "success":
                   failures.append(f"{label}：最近一次执行结果为 {item['conclusion']}")
 
-          sg_now = now.astimezone(ZoneInfo("Asia/Singapore"))
-          is_weekday = sg_now.weekday() < 5
+          bj_now = now.astimezone(ZoneInfo("Asia/Shanghai"))
+          is_weekday = bj_now.weekday() < 5
           in_cn_session = is_weekday and (
-              (sg_now.hour == 9) or (10 <= sg_now.hour <= 14) or
-              (sg_now.hour == 15 and sg_now.minute == 0)
+              (bj_now.hour == 9) or (10 <= bj_now.hour <= 14) or
+              (bj_now.hour == 15 and bj_now.minute == 0)
           )
           if in_cn_session:
               item = latest.get("scan")
@@ -119,12 +119,12 @@ jobs:
           else:
               lines.append("A股全市场扫描：当前非连续扫描时段，按计划不执行")
 
-          timestamp = now.astimezone(ZoneInfo("Asia/Singapore")).strftime("%Y-%m-%d %H:%M:%S")
+          timestamp = now.astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M:%S")
           if failures:
               title = "A股预警系统｜监控异常"
               priority = "urgent"
               body = (
-                  f"【监控异常】{timestamp}（新加坡时间）\\n"
+                  f"【监控异常】{timestamp}（北京时间）\\n"
                   + "\\n".join("• " + x for x in failures)
                   + "\\n\\n最近任务记录：\\n" + "\\n".join(lines)
                   + "\\n\\n说明：本消息仅代表看门狗已运行；异常任务不能视为成功。"
@@ -133,7 +133,7 @@ jobs:
               title = "A股预警系统｜运行状态核验"
               priority = "default"
               body = (
-                  f"【心跳与任务核验】{timestamp}（新加坡时间）\\n"
+                  f"【心跳与任务核验】{timestamp}（北京时间）\\n"
                   + "\\n".join(lines)
                   + "\\n\\n看门狗正常；以上状态来自GitHub实际任务记录，不再用心跳代替业务成功。"
               )
