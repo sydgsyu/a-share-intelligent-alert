@@ -5,7 +5,6 @@ from zoneinfo import ZoneInfo
 
 DEFAULT_ZONES = {
     "Asia/Shanghai": ZoneInfo("Asia/Shanghai"),
-    "Asia/Singapore": ZoneInfo("Asia/Singapore"),
     "America/New_York": ZoneInfo("America/New_York"),
 }
 
