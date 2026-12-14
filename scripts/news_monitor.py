@@ -312,13 +312,13 @@ def main():
             content_text = translate_zh(x["内容"][:450])
             message_title = f"A股重要消息｜{x['类别']}"
             body = (
-                f"类别：{x['类别']}\\n"
-                f"发布时间：{format_time_beijing(x['时间'])}\\n"
-                f"中文标题：{title_text}\\n"
-                f"中文内容：{content_text}\\n"
-                f"触发依据：{x['触发词']}\\n"
-                f"信息来源：{x['来源']}\\n"
-                f"原文链接：{x['链接']}\\n\\n"
+                f"类别：{x['类别']}\n"
+                f"发布时间：{format_time_beijing(x['时间'])}\n"
+                f"中文标题：{title_text}\n"
+                f"中文内容：{content_text}\n"
+                f"触发依据：{x['触发词']}\n"
+                f"信息来源：{x['来源']}\n"
+                f"原文链接：{x['链接']}\n\n"
                 "提示：单条消息线索仍需核验公告原文、影响范围及市场是否已提前反映。"
             )
             if not push(topic, server, message_title, body):
