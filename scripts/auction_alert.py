@@ -1,13 +1,14 @@
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pandas as pd
 import requests
 
-CN = timezone(timedelta(hours=8))
+CN = ZoneInfo("Asia/Shanghai")
 POOL_URL = "https://82.push2.eastmoney.com/api/qt/clist/get"
 TREND_URL = "https://push2.eastmoney.com/api/qt/stock/trends2/get"
 HEADERS = {
