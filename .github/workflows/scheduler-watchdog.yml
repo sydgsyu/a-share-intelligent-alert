@@ -66,7 +66,7 @@ jobs:
               jobs = get_json(run["jobs_url"] + "?per_page=30").get("jobs", [])
               for job in jobs:
                   name = job.get("name")
-                  if name in {"news-monitor", "us-market-monitor", "scan"} and name not in latest:
+                  (name in {"news-monitor", "us-market-monitor", "scan"} and job.get("conclusion") != "skipped" and name not in latest):
                       latest[name] = {
                           "status": job.get("status"),
                           "conclusion": job.get("conclusion"),
