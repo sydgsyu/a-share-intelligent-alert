@@ -149,13 +149,21 @@ def push(topic, server, title, body):
     if not topic:
         print("未配置NTFY_TOPIC：本轮只写看板和运行日志，未推送")
         return False
-    response = requests.post(
-        f"{server}/{topic}", data=body.encode(),
-        headers={"Title": title.encode(), "Priority": "high", "Tags": "newspaper,chart_with_upwards_trend"},
-        timeout=25
-    )
-    response.raise_for_status()
-    return True
+    last_error = None
+    for attempt in range(3):
+        try:
+            response = requests.post(
+                f"{server}/{topic}", data=body.encode(),
+                headers={"Title": title.encode(), "Priority": "high", "Tags": "newspaper,chart_with_upwards_trend"},
+                timeout=25
+            )
+            response.raise_for_status()
+            return True
+        except requests.RequestException as exc:
+            last_error = exc
+            print(f"ntfy推送失败，第{attempt + 1}/3次：{type(exc).__name__}: {exc}")
+    print(f"ntfy连续3次推送失败：{last_error}")
+    return False
 
 def main():
     now = datetime.now(CN)
@@ -291,18 +299,36 @@ def main():
         key = hashlib.sha256((x["时间"] + "|" + x["标题"] + "|" + x["内容"][:150]).encode()).hexdigest()
         if key not in state:
             alerts.append(x)
+
+    # 每条重要消息单独发送一条ntfy通知；逐条成功后才写入去重状态。
+    # 若中途失败，后续未发送消息留在队列，下一轮继续补发，避免整批丢失。
     alerts = alerts[:12]
     if alerts:
-        body = "\n\n".join(
-            f"{x['类别']}｜{x['时间']}\n中文标题：{translate_zh(x['标题'])}\n中文内容：{translate_zh(x['内容'][:450])}\n触发依据：{x['触发词']}\n原文链接：{x['链接']}"
-            for x in alerts
-        )
-        pushed = push(topic, server, f"A股重要消息提醒｜{len(alerts)}条", body)
-        if pushed:
-            for x in alerts:
-                key = hashlib.sha256((x["时间"] + "|" + x["标题"] + "|" + x["内容"][:150]).encode()).hexdigest()
-                state[key] = now.strftime("%Y-%m-%d")
-        print(f"新增重要消息={len(alerts)}；推送成功={pushed}")
+        sent_count = 0
+        failed = False
+        for x in alerts:
+            key = hashlib.sha256((x["时间"] + "|" + x["标题"] + "|" + x["内容"][:150]).encode()).hexdigest()
+            title_text = translate_zh(x["标题"])
+            content_text = translate_zh(x["内容"][:450])
+            message_title = f"A股重要消息｜{x['类别']}"
+            body = (
+                f"类别：{x['类别']}\\n"
+                f"发布时间：{format_time_beijing(x['时间'])}\\n"
+                f"中文标题：{title_text}\\n"
+                f"中文内容：{content_text}\\n"
+                f"触发依据：{x['触发词']}\\n"
+                f"信息来源：{x['来源']}\\n"
+                f"原文链接：{x['链接']}\\n\\n"
+                "提示：单条消息线索仍需核验公告原文、影响范围及市场是否已提前反映。"
+            )
+            if not push(topic, server, message_title, body):
+                failed = True
+                print("本条推送失败，停止本轮队列；未发送消息将在下一轮继续补发。")
+                break
+            state[key] = "sent"
+            sent_count += 1
+            print(f"单条重要消息推送成功：{title_text[:80]}")
+        print(f"新增重要消息队列={len(alerts)}条；逐条成功={sent_count}条；待补发={len(alerts)-sent_count}条；本轮推送失败={failed}")
     else:
         print("本轮无新增重要消息；接口抓取成功，不等于全网无消息")
 
