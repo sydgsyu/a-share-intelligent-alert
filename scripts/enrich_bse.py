@@ -85,7 +85,7 @@ def main():
             "趋势判断": "北交所复权日线待单独验证",
             "量能确认": f"腾讯实时量比 {q['量比']:.2f}" if q["量比"] else "缺少有效量比",
             "数据来源": "北交所证券名单(AKShare) + 腾讯行情",
-            "扫描时间(UTC)": pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d %H:%M:%S"),
+            "扫描时间(北京时间)": pd.Timestamp.now(tz="Asia/Shanghai").strftime("%Y-%m-%d %H:%M:%S"),
             "市场板块": "北交所",
         })
     if not rows:
