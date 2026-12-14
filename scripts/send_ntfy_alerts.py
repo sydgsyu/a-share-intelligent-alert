@@ -1,6 +1,7 @@
 import json
 import os
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pandas as pd
@@ -54,7 +55,7 @@ def main():
     server = (os.getenv("NTFY_SERVER") or "https://ntfy.sh").strip().rstrip("/")
     if not server.startswith(("https://", "http://")):
         raise SystemExit("NTFY_SERVER 必须是完整的 http(s) 地址")
-    now = datetime.now(timezone(timedelta(hours=8)))
+    now = datetime.now(ZoneInfo("Asia/Shanghai"))
     day_key = now.strftime("%Y-%m-%d")
     sent = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
     # Keep only the last 7 days to prevent the deduplication state growing forever.
