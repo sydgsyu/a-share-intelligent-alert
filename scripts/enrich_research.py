@@ -1,7 +1,8 @@
 import os
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import baostock as bs
@@ -96,7 +97,7 @@ def bao_code(code):
 
 def technical_features(bs_code):
     fields = "date,code,open,high,low,close,volume,amount,adjustflag,turn,tradestatus,pctChg,isST"
-    end = datetime.now(timezone.utc).date()
+    end = datetime.now(ZoneInfo("Asia/Shanghai")).date()
     start = end - timedelta(days=150)
     rs = bs.query_history_k_data_plus(
         bs_code, fields, start_date=start.isoformat(), end_date=end.isoformat(),
@@ -170,7 +171,7 @@ def main():
     # BaoStock history/industry is a daily batch, not a five-minute task.
     # Reuse the persisted cache for all later intraday scans on the same China date.
     cache_path = Path("data/research_cache.csv")
-    china_day = (datetime.now(timezone.utc) + timedelta(hours=8)).date().isoformat()
+    china_day = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
     old_cache = pd.read_csv(cache_path).fillna("") if cache_path.exists() else pd.DataFrame()
     cache_is_current = (
         not old_cache.empty
@@ -194,7 +195,7 @@ def main():
         signal_focus = df[df["信号"].isin(["机会关注", "风险关注"])].nlargest(100, "_成交额排序")["代码"].astype(str).str.zfill(6)
         liquid = df.nlargest(200, "_成交额排序")["代码"].astype(str).str.zfill(6)
         focus = set(signal_focus.tolist()) | set(liquid.tolist())
-        day = datetime.now(timezone.utc).date().isoformat()
+        day = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
         technical, industries = {}, {}
         login = bs.login()
         if login.error_code != "0":
