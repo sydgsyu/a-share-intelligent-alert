@@ -69,6 +69,12 @@ def push(title, body, priority="high"):
     r.raise_for_status()
     return True
 
+def format_time_beijing(value):
+    published = parse_published(value, default_timezone="Asia/Shanghai")
+    if not published:
+        return "来源时间未提供或无法解析"
+    return published.astimezone(BJ).strftime("%Y-%m-%d %H:%M:%S（北京时间）")
+
 def translate_zh(text):
     text = str(text or "").strip()
     if not text or not re.search(r"[A-Za-z]{3}", text):
@@ -265,7 +271,7 @@ def main():
             new_news.append((key, item))
     # Push up to 8 per polling cycle to avoid flooding; remaining items stay eligible next run.
     for key, item in new_news[:8]:
-        body = (f"消息来源：{item['source']}\n发布时间：{item['published'] or '来源未提供'}\n"
+        body = (f"消息来源：{item['source']}\n发布时间：{format_time_beijing(item.get('published'))}\n"
                 f"中文标题：{translate_zh(item['title'])}\n中文摘要：{translate_zh(item['summary'])}\n"
                 f"原文链接：{item['link']}\n"
                 "核验提示：以官方原文为准，区分已确认事实与市场传闻，并关注市场是否已提前反映。")
@@ -332,7 +338,7 @@ def main():
             lines.append("本轮未取得可用行情；不以旧数据填充。")
         lines += ["", "## 美国重要新闻与华尔街动态"]
         for x in important[:30]:
-            lines.append(f"- 【{x['source']}】{x['published']}｜{translate_zh(x['title'])}｜原文：{x['link']}")
+            lines.append(f"- 【{x['source']}】{format_time_beijing(x.get('published'))}｜{translate_zh(x['title'])}｜原文：{x['link']}")
         if not important:
             lines.append("- 本轮新闻源未筛出重要线索；不代表全网没有重大消息。")
         lines += ["", "## 数据来源与运行状态", "- " + "；".join(feed_status),
