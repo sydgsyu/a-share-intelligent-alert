@@ -1,14 +1,15 @@
 import hashlib
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pandas as pd
 import requests
 from news_freshness import filter_fresh_news, parse_published
 
-CN = timezone(timedelta(hours=8))
+CN = ZoneInfo("Asia/Shanghai")
 STATE = Path("data/news_seen.json")
 OUT = Path("docs/news_latest.md")
 
